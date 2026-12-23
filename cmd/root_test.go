@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"net/http"
+	"os"
+	"regexp"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -24,6 +26,21 @@ func TestVersionFlag(t *testing.T) {
 	run := runCLI(t, home, "http://127.0.0.1:0", env, "--version", "--human")
 	if !strings.Contains(run.stdout, "Botwallet CLI v1.2.3") {
 		t.Errorf("--version --human printed:\n%s", run.stdout)
+	}
+}
+
+// Both main packages need the setting (see main.go): Go ignores the one of a
+// module when somebody installs it with go install.
+func TestSystemCertificatesCount(t *testing.T) {
+	setting := regexp.MustCompile(`(?m)^//go:debug x509sslcertoverrideplatform=0\r?$`)
+	for _, file := range []string{"../main.go", "botwallet/main.go"} {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !setting.Match(source) {
+			t.Errorf("%s has no //go:debug x509sslcertoverrideplatform=0", file)
+		}
 	}
 }
 

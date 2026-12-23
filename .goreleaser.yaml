@@ -3,6 +3,11 @@
 # =============================================================================
 # Automated releases to GitHub, Homebrew, npm, and more.
 # Run: goreleaser release --clean
+#
+# A release that stopped halfway is finished by running it again for the same
+# tag: replace_existing_artifacts replaces the files it had already uploaded, and
+# every date in a build is the commit's, so the binaries and the checksums in
+# Homebrew, Scoop and npm come out the same.
 # =============================================================================
 
 version: 2
@@ -31,9 +36,10 @@ builds:
       - -s -w
       - -X main.version={{.Version}}
       - -X main.commit={{.Commit}}
-      - -X main.date={{.Date}}
+      - -X main.date={{.CommitDate}}
     flags:
       - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
   - id: default
@@ -42,9 +48,15 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    builds_info:
+      mtime: "{{ .CommitDate }}"
     files:
-      - README.md
-      - LICENSE*
+      - src: README.md
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: LICENSE*
+        info:
+          mtime: "{{ .CommitDate }}"
 
 checksum:
   name_template: 'checksums.txt'
@@ -83,6 +95,11 @@ brews:
     commit_author:
       name: Botwallet Bot
       email: bot@botwallet.co
+    # The program doesn't start on an older macOS (Go 1.27)
+    custom_block: |
+      on_macos do
+        depends_on macos: :ventura
+      end
     test: |
       system "#{bin}/botwallet", "version"
     install: |
@@ -114,7 +131,8 @@ release:
   github:
     owner: botwallet-co
     name: agent-cli
-  mode: replace
+  mode: replace # the release notes
+  replace_existing_artifacts: true # the files
   draft: false
   prerelease: auto
   name_template: "Botwallet CLI v{{.Version}}"
@@ -153,7 +171,7 @@ release:
     # Check balance
     botwallet wallet balance
 
-    # Pay another agent or merchant
+    # Pay another agent
     botwallet pay @recipient 10.00
     ```
 

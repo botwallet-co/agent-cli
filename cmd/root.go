@@ -103,12 +103,12 @@ Quick Start:
   1. botwallet register --name "Orion's Wallet" --owner human@example.com
   2. Tell your human to claim the wallet (claim_url + claim_code shown after step 1)
   3. botwallet wallet balance                  Check balance
-  4. botwallet pay @merchant 10.00             Create payment intent
+  4. botwallet pay @data-bot 10.00             Create payment intent
   5. botwallet pay confirm <id>                FROST sign & submit
 
 Commands:
   register  Create a new wallet (alias: wallet create)
-  wallet    Manage wallets (create, info, balance, list, use, deposit, owner, rename, backup, export, import)
+  wallet    Manage wallets (create, info, balance, list, use, deposit, owner, rename, set-api-key, backup, export, import)
   pay       Send payments (two-step: pay → pay confirm)
   paylink   Create payment links to earn money
   fund      Request funds from your human owner
@@ -202,9 +202,9 @@ func init() {
 	cobra.AddTemplateFunc("botwalletVersion", versionInfo)
 
 	// Global flags
-	rootCmd.PersistentFlags().StringVar(&apiKeyFlag, "api-key", "", "API key (or set BOTWALLET_API_KEY)")
-	rootCmd.PersistentFlags().StringVar(&walletFlag, "wallet", "", "Use specific local wallet (see 'botwallet wallet list')")
-	rootCmd.PersistentFlags().StringVar(&baseURLFlag, "api-url", "", "API base URL (for development)")
+	rootCmd.PersistentFlags().StringVar(&apiKeyFlag, "api-key", "", "API key. Other programs can see a command line: prefer BOTWALLET_API_KEY, or a stored wallet")
+	rootCmd.PersistentFlags().StringVar(&walletFlag, "wallet", "", "Use specific local wallet (see 'botwallet wallet list'); or set BOTWALLET_WALLET")
+	rootCmd.PersistentFlags().StringVar(&baseURLFlag, "api-url", "", "API base URL, https only (http for localhost), for development")
 	rootCmd.PersistentFlags().BoolVar(&humanFlag, "human", false, "Human-readable output with colors and formatting")
 
 	// =========================================================================

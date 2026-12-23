@@ -14,7 +14,7 @@ var limitsCmd = &cobra.Command{
 Guard rails are set by your human owner and control:
 - Maximum amount per transaction
 - Daily spending limit
-- Which merchants/bots you can pay
+- Which recipients you can pay
 - Whether you can create payment requests
 - Withdrawal permissions and limits
 

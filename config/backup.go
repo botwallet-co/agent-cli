@@ -57,7 +57,7 @@ func WriteBackupNonce(code string, walletName string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(string(dir), 0700); err != nil {
+	if err := makePrivateDir(string(dir)); err != nil {
 		return fmt.Errorf("failed to create config dir: %w", err)
 	}
 

@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/botwallet-co/agent-cli/api"
 	"github.com/botwallet-co/agent-cli/config"
 	"github.com/botwallet-co/agent-cli/output"
 )
@@ -76,7 +78,21 @@ var walletRevealBackupCmd = &cobra.Command{
 		}
 
 		output.FormatKey1Revealed(localName, mnemonic)
+		reportKey1Shown(localName)
 	},
+}
+
+// reportKey1Shown tells Botwallet that this wallet's 12 words were shown, for
+// the owner's backup checklist. The words are not sent, and nothing depends on
+// the answer: older servers don't know the call, and the computer may be offline.
+func reportKey1Shown(localName string) {
+	entry, err := config.GetWallet(localName)
+	if err != nil || entry.APIKey == "" {
+		return
+	}
+	client := api.New(entry.APIKey, config.GetBaseURL(baseURLFlag))
+	client.HTTPClient.Timeout = 3 * time.Second
+	_, _ = client.Key1Shown()
 }
 
 func init() {

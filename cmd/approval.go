@@ -83,8 +83,8 @@ After "approved" status, run the appropriate confirm command:
   - Payment:    botwallet pay confirm <transaction_id>
   - x402 API:   botwallet x402 fetch confirm <fetch_id>
   - Withdrawal: botwallet withdraw confirm <withdrawal_id>`,
-	Example: `  botwallet approval status abc123-def456
-  botwallet approval status abc123-def456 --human`,
+	Example: `  botwallet approval status 7b0e4c55-2d1f-4a86-9c3e-51f0a8d2e694
+  botwallet approval status 7b0e4c55-2d1f-4a86-9c3e-51f0a8d2e694 --human`,
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		client := authedClient()

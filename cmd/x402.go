@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/botwallet-co/agent-cli/api"
+	"github.com/botwallet-co/agent-cli/config"
 	"github.com/botwallet-co/agent-cli/output"
+	"github.com/botwallet-co/agent-cli/solana"
 	"github.com/botwallet-co/agent-cli/x402"
 )
 
@@ -29,18 +32,19 @@ STEP 2: botwallet x402 fetch confirm <fetch_id>
         FROST signs a payment, sends it with the request, and returns
         the API response data.
 
-Agents can probe multiple APIs to compare prices ("window shopping")
-before committing to any payment.
+A probe of a paid API holds its price against your spending limits until you
+pay it, cancel it or it expires, and it asks your owner when the price needs
+approval. Cancel the ones you don't want: botwallet pay cancel <fetch_id>
 
 Subcommands:
   fetch     Probe a URL or pay+fetch data
-  discover  List verified paid APIs, or search the x402 Bazaar with --bazaar`,
-	Example: `  # Window shopping: probe multiple APIs
+  discover  List paid APIs, or search the x402 Bazaar with --bazaar`,
+	Example: `  # See the price, then pay
   botwallet x402 fetch https://api.weather.com/forecast
-  botwallet x402 fetch https://api.other-weather.com/data
-
-  # Pay the cheapest one
   botwallet x402 fetch confirm <fetch_id>
+
+  # Or don't: release the price held against your limits
+  botwallet pay cancel <fetch_id>
 
   # Discover APIs
   botwallet x402 discover "weather forecast"`,
@@ -62,14 +66,26 @@ This command:
    redirects to public addresses
 2. If the API is free (200), returns the data immediately
 3. If the API requires payment (402), parses the price and:
+   - Stops if Botwallet can't pay it: it pays x402 version 1 offers in USDC
+     on the Solana network this wallet is on, with Botwallet as the fee payer
    - Stops unless the URL that asked for payment is a public HTTPS address,
      the only kind Botwallet pays, on the host you probed. After a redirect
      to another host, probe that URL directly
    - Checks your guard rails (auto-approve, limits, budget)
    - Creates a payment intent on the server for that URL
+   - Records the price, address and URL on this computer: confirm signs only
+     a payment that matches them
    - Returns fetch_id, price, and status
 
-No money is spent. The agent can probe many APIs to compare prices.
+A probe pays nothing, but the price is held: it counts against your spending
+limits until you pay it, cancel it or it expires after 48 hours, and if your
+owner has to approve the price, they are asked now. Cancel what you don't want
+with the cancel_command in the answer. While it is open, the same probe returns
+the payment it already prepared; after it was paid, cancelled or has expired, a
+probe starts a new payment.
+
+Spaces and characters outside ASCII in the URL's path and query are
+percent-encoded first: q=new york is requested as q=new%20york.
 
 Guard rails apply:
   GREEN  → pre_approved: ready to confirm
@@ -88,7 +104,9 @@ Guard rails apply:
 }
 
 func runX402Fetch(cmd *cobra.Command, args []string) {
-	targetURL := args[0]
+	// The probe, the payment on the server and the record of what was agreed
+	// all get the same URL
+	targetURL := x402.EncodeURL(args[0])
 
 	// Validate URL locally before any network calls
 	if err := x402.ValidateURL(targetURL); err != nil {
@@ -97,7 +115,7 @@ func runX402Fetch(cmd *cobra.Command, args []string) {
 	}
 	headers, err := parseHeaders(x402FetchHeaders)
 	if err != nil {
-		exitValidationError(err.Error(), headerHowToFix)
+		exitValidationError(err.Error()+nothingPaidByHeader, headerHowToFix)
 		return
 	}
 
@@ -113,7 +131,7 @@ func runX402Fetch(cmd *cobra.Command, args []string) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusPaymentRequired {
-		body, readErr := x402.ReadResponseBody(resp)
+		body, truncated, readErr := x402.ReadResponseBody(resp)
 		if readErr != nil && body == "" {
 			exitError("READ_FAILED", readErr.Error(), "The API response could not be read", nil)
 			return
@@ -132,6 +150,7 @@ func runX402Fetch(cmd *cobra.Command, args []string) {
 		} else {
 			result["response_text"] = body
 		}
+		addTruncated(result, truncated, len(body))
 
 		if resp.StatusCode >= 400 {
 			result["message"] = fmt.Sprintf("API returned HTTP %d — no payment was required but the request failed. Try a different HTTP method (--method) or check the URL.", resp.StatusCode)
@@ -150,14 +169,15 @@ func runX402Fetch(cmd *cobra.Command, args []string) {
 	}
 
 	// Find a payment option in USDC on Solana
-	solOpt := x402.FindSolanaOption(pr)
+	cluster := expectedCluster()
+	solOpt := x402.FindSolanaOption(pr, cluster)
 	if solOpt == nil {
 		networks := x402.AvailableNetworks(pr)
 		result := map[string]interface{}{
 			"payment_required":   true,
 			"url":                targetURL,
 			"compatible":         false,
-			"reason":             "No option to pay in USDC on Solana. Botwallet pays in USDC on Solana only.",
+			"reason":             x402.WhyNotPayable(pr, cluster),
 			"available_networks": networks,
 			"options":            x402.AllSummaries(pr),
 		}
@@ -166,8 +186,13 @@ func runX402Fetch(cmd *cobra.Command, args []string) {
 	}
 
 	// After any redirects, the request that got the 402 is the one to pay:
-	// the paid request follows no redirects.
-	paidURL, paidMethod := resp.Request.URL.String(), resp.Request.Method
+	// the paid request follows no redirects. Without one it is the URL as it
+	// was probed: Go can write its path in another way ("|" as %7C), and the
+	// MCP server's payment for the same probe has it as typed.
+	paidURL, paidMethod := targetURL, resp.Request.Method
+	if resp.Request.Response != nil {
+		paidURL = x402.EncodeURL(resp.Request.URL.String())
+	}
 
 	// The agent chose the host it probed, and the headers it passes to
 	// x402 fetch confirm are meant for that host. A request for payment
@@ -190,26 +215,72 @@ func runX402Fetch(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	client := authedClient()
+	price, err := config.ParseBaseUnits(solOpt.GetAmount())
+	if err != nil || price == 0 {
+		exitError("X402_PARSE_ERROR", fmt.Sprintf("The API's price is not valid: %q. Nothing was prepared or paid", solOpt.GetAmount()),
+			"The API may not implement the x402 standard correctly", nil)
+		return
+	}
 
-	serverResult, err := client.X402Prepare(api.X402PrepareRequest{
+	wallet, client := authedWallet()
+
+	request := api.X402PrepareRequest{
 		URL:     paidURL,
 		PayTo:   solOpt.PayTo,
 		Amount:  solOpt.GetAmount(),
-		Network: x402.NormalizeSolanaNetwork(solOpt.Network),
+		Network: x402NetworkSent(solOpt),
 		Method:  paidMethod,
 		Asset:   solOpt.Asset,
 		Scheme:  solOpt.Scheme,
-	})
+	}
+	walletID := wallet.APIKey
+	if wallet.Entry != nil && wallet.Entry.PublicKey != "" {
+		walletID = wallet.Entry.PublicKey
+	}
+	serverResult, key, err := prepareX402(client, request, x402ProbeKey(walletID, request, headers, x402FetchBody))
 	if err != nil {
 		handleAPIError(err)
 		return
 	}
 
+	probed := &config.AgreedAPI{
+		URL: paidURL, Method: paidMethod, Network: solOpt.Network, IdempotencyKey: key,
+		MaxTimeoutSeconds: solOpt.MaxTimeoutSeconds,
+		HadHeaders:        len(headers) > 0,
+		HadBody:           resp.Request.ContentLength > 0, // a redirect can have dropped it
+	}
+	rememberAgreement(askedTransfer{
+		kind: config.AgreedX402, typed: solOpt.PayTo, recipient: solOpt.PayTo, amount: price,
+		api: probed, cluster: solOpt.Cluster(),
+	}, wallet, serverResult)
+	addX402Hold(serverResult)
+	addX402ConfirmNote(serverResult, probed)
+	nameActingWallet(serverResult, wallet)
+
 	output.FormatX402Fetch(serverResult)
 }
 
+// expectedCluster is the Solana cluster this wallet is on, as far as it is
+// known before the server is asked: the public Botwallet API is on mainnet,
+// and another API URL can be a test server. The server's answer is checked
+// against the offer as well (agreementFromReply).
+func expectedCluster() string {
+	if base := strings.TrimRight(config.GetBaseURL(baseURLFlag), "/"); base != "" && base != api.DefaultBaseURL {
+		return ""
+	}
+	return solana.ClusterMainnet
+}
+
+// addTruncated marks a result whose API answer was cut short.
+func addTruncated(result map[string]interface{}, truncated bool, kept int) {
+	if truncated {
+		result["truncated"] = true
+		result["truncated_after_bytes"] = kept
+	}
+}
+
 var (
+	x402ConfirmStated  statedTransfer
 	x402ConfirmMethod  string
 	x402ConfirmBody    string
 	x402ConfirmHeaders []string
@@ -221,7 +292,9 @@ var x402FetchConfirmCmd = &cobra.Command{
 	Long: `Execute an x402 payment and retrieve the API data.
 
 This command:
-1. Retrieves the payment intent from the server
+1. Looks up the price, address and URL you agreed to when you ran
+   'botwallet x402 fetch' on this computer, retrieves the payment from the
+   server and stops if they differ
 2. Checks that the paid request can be sent: an HTTPS URL at a public
    address and a valid method and headers. If not, it stops before
    anything is signed or paid
@@ -234,14 +307,30 @@ This command:
 The paid request goes to the URL, with the method, that the probe
 recorded (x402 fetch records a URL only on the host it probed). Its body
 and headers are not kept: if the probe used --body or --header, pass
-them again here so the paid request matches what the API expects.
---method overrides the recorded method.
+them again here. Without them the command stops with HEADERS_NEEDED or
+BODY_NEEDED before anything is signed or paid (--body "" sends no body on
+purpose). --method overrides the recorded method.
+
+The answer is awaited for as long as the API's offer says it takes
+(maxTimeoutSeconds) plus 10 seconds: at least 30 seconds, at most 3 minutes.
+Give this command at least 4 minutes before you stop it: the payment is
+already with the API while it waits.
 
 Only works for intents with status:
 - PRE-APPROVED (guard rails passed)
 - APPROVED (human owner approved)
 
-Payment intents expire after 48 hours.`,
+` + paymentFeesText + `
+
+If the API was probed on another computer or by an older version, there is no
+record here. Probe it again, or state what you agreed to with --expect-to,
+--expect-amount and --expect-url.
+
+If the API answers with an error after the payment was sent, the command exits
+with X402_PAID_ERROR. Running x402 fetch again pays again.
+
+An approval request to your owner expires after 24 hours, and a payment intent
+after 48 hours.`,
 	Example: `  # Simple GET:
   botwallet x402 fetch confirm <fetch_id>
 
@@ -256,13 +345,14 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 
 	paidHeaders, err := parseHeaders(x402ConfirmHeaders)
 	if err != nil {
-		exitValidationError(err.Error()+". Nothing was signed or paid", headerHowToFix)
+		exitValidationError(err.Error()+nothingPaidByHeader, headerHowToFix)
 		return
 	}
 
 	wallet, client := authedWallet()
 
 	target := x402Target(fetchID)
+	target.wallet = wallet
 
 	// Load Key 1 first: if it is missing or belongs to another wallet,
 	// stop before the server starts processing the payment.
@@ -271,6 +361,11 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 		exitSigningError(err, target)
 		return
 	}
+
+	target.stated = !x402ConfirmStated.empty()
+	agreed := requireAgreement(config.AgreedX402, target, x402ConfirmStated, signer)
+
+	requireProbeParts(agreed, target, len(paidHeaders) > 0, cmd.Flags().Changed("body"))
 
 	if output.IsHumanOutput() {
 		output.InfoMsg("Confirming x402 payment %s...", fetchID)
@@ -296,19 +391,24 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	// The paid request is checked before Key 1 signs: one that cannot be
-	// sent (no URL, plain HTTP, a private address, a bad method or header)
-	// must never be paid for. The fetch stays pending on the server, so
-	// confirm can run again once a bad --method or --header is fixed.
-	targetURL, _ := confirmResult["url"].(string)
-	if targetURL == "" {
-		exitError("X402_ERROR", "Server did not return the target URL",
-			"The payment intent may be corrupted. Run 'x402 fetch' again", nil)
+	intent, err := agreed.intent(confirmResult)
+	if err != nil {
+		exitSigningError(err, target)
 		return
 	}
 
-	// Method: CLI flag > server-stored > default GET
+	// The paid request goes to the URL the agent agreed to. It is checked
+	// before Key 1 signs: one that cannot be sent (plain HTTP, a private
+	// address, a bad method or header) must never be paid for. The fetch stays
+	// pending on the server, so confirm can run again once a bad --method or
+	// --header is fixed.
+	targetURL := agreed.url
+
+	// Method: CLI flag > the probe's > server-stored > default GET
 	method, _ := confirmResult["method"].(string)
+	if agreed.record != nil {
+		method = agreed.record.X402.Method
+	}
 	if x402ConfirmMethod != "" {
 		method = x402ConfirmMethod
 	}
@@ -327,9 +427,13 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 
 	output.X402ConfirmSummary(confirmResult)
 
-	intent, err := x402Intent(confirmResult)
-	if err != nil {
-		exitSigningError(err, target)
+	if !agreed.checkMessageAge(confirmResult, time.Now()) {
+		agreed.forget() // it can't be paid any more, so the next probe prepares a new one
+		howToFix := "Release its price with 'botwallet pay cancel " + fetchID + "'. Then probe the API again and confirm the new fetch_id: " +
+			output.X402FetchCommand("", targetURL)
+		exitError("X402_PAYMENT_TOO_OLD",
+			"This payment was prepared by an earlier confirm and is too old for Solana to accept. Nothing was signed or paid", howToFix,
+			map[string]interface{}{"fetch_id": fetchID})
 		return
 	}
 
@@ -347,7 +451,11 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	network, _ := confirmResult["network"].(string)
+	// The network name the API used in its offer
+	network := x402.NetworkName(intent.network)
+	if agreed.record != nil {
+		network = agreed.record.X402.Network
+	}
 
 	xPayment, err := x402.BuildXPaymentHeader(signedTxB64, network)
 	if err != nil {
@@ -361,7 +469,12 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 	}
 
 	// Step 2c: Retry the API with payment (body + headers forwarded from CLI flags)
-	apiResp, err := x402.FetchWithPayment(targetURL, method, paidHeaders, x402ConfirmBody, xPayment)
+	timeout := x402.PaidTimeout(0)
+	if agreed.record != nil {
+		timeout = x402.PaidTimeout(agreed.record.X402.MaxTimeoutSeconds)
+	}
+	apiResp, err := x402.FetchWithPayment(targetURL, method, paidHeaders, x402ConfirmBody, xPayment, timeout)
+	agreed.forget() // the payment was handed out once; it is never signed again
 	if err != nil {
 		details := map[string]interface{}{"fetch_id": fetchID}
 		if _, settleErr := client.X402Settle(fetchID, false, 0, err.Error()); settleErr != nil {
@@ -371,17 +484,22 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 			}
 		}
 		exitError("X402_FETCH_FAILED", fmt.Sprintf("Failed to reach API with payment: %s", err),
-			"The payment transaction may still settle on-chain. Check your balance.", details)
+			"The API may have received the payment and may still collect it. Running x402 fetch again pays again: "+
+				"check 'botwallet history --type out' first. While the fetch_id shows pending there, the API can still collect it: "+
+				"wait a few minutes, until it shows completed (it was paid) or failed (no money moved)", details)
 		return
 	}
 	defer apiResp.Body.Close()
 
-	body, readErr := x402.ReadResponseBody(apiResp)
+	body, truncated, readErr := x402.ReadResponseBody(apiResp)
 	if readErr != nil && body == "" {
 		body = fmt.Sprintf("(failed to read response: %v)", readErr)
-	} else if readErr != nil {
-		output.WarningMsg("Only part of the API's answer is shown: %v", readErr)
+		truncated = true
 	}
+	if truncated {
+		output.WarningMsg("Only part of the API's answer is shown: it was longer than %d bytes, or the connection broke", len(body))
+	}
+	receipt := x402.ParsePaymentResponse(apiResp.Header)
 
 	// Step 2d: Report outcome to Botwallet server
 	apiSuccess := apiResp.StatusCode >= 200 && apiResp.StatusCode < 300
@@ -393,22 +511,29 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 	}
 
 	if !apiSuccess {
-		errMsg := fmt.Sprintf("API returned %d after payment", apiResp.StatusCode)
+		errMsg := fmt.Sprintf("The API answered HTTP %d after the signed payment was sent to it", apiResp.StatusCode)
 		result := map[string]interface{}{
 			"success":         false,
 			"fetch_id":        fetchID,
 			"url":             targetURL,
 			"response_status": apiResp.StatusCode,
-			"error":           errMsg,
 		}
 		if body != "" {
 			result["response_body"] = body
 		}
+		nameActingWallet(result, wallet)
+		addTruncated(result, truncated, len(body))
+		if receipt != nil {
+			result["payment_response"] = receipt
+		}
 		var location string
 		if apiResp.StatusCode >= 300 && apiResp.StatusCode < 400 {
 			location = apiResp.Header.Get("Location")
+			result["location"] = location
 		}
-		output.FormatX402PaidError(result, body, location)
+		output.FormatX402PaidError(errMsg, "The API may have collected the payment. Do not run x402 fetch for it again without your owner's agreement: "+
+			"that pays again. Check 'botwallet history --type out', and take the error up with the API's provider", result, body, location)
+		os.Exit(1)
 		return
 	}
 
@@ -419,11 +544,16 @@ func runX402FetchConfirm(cmd *cobra.Command, args []string) {
 		"response_status": apiResp.StatusCode,
 		"content_type":    apiResp.Header.Get("Content-Type"),
 	}
+	nameActingWallet(result, wallet)
 
 	if isJSON(apiResp.Header.Get("Content-Type")) {
 		result["response"] = parseJSONBody(body)
 	} else {
 		result["response_text"] = body
+	}
+	addTruncated(result, truncated, len(body))
+	if receipt != nil {
+		result["payment_response"] = receipt
 	}
 
 	if settleErr == nil && settleResult != nil {
@@ -456,15 +586,16 @@ var x402DiscoverCmd = &cobra.Command{
 	Short: "Discover x402 paid APIs",
 	Long: `Discover paid APIs available via the x402 protocol.
 
-By default, shows Botwallet's curated catalog of verified Solana-compatible
-APIs. These have been tested and confirmed working.
+By default, shows Botwallet's curated catalog of paid APIs on Solana. Probe
+one with 'botwallet x402 fetch <url>' before you rely on it: the answer says
+whether Botwallet can pay it, and at what price.
 
 Use --bazaar to search the full x402 Bazaar (Coinbase CDP facilitator)
 which has thousands of APIs across all networks.
 
 If a query is provided, results are filtered by keyword match on
 the API name, description, and category.`,
-	Example: `  # List all verified Solana APIs (curated catalog)
+	Example: `  # List the curated catalog
   botwallet x402 discover
 
   # Search the catalog
@@ -494,7 +625,7 @@ func runX402Discover(cmd *cobra.Command, args []string) {
 	}
 
 	if output.IsHumanOutput() {
-		output.InfoMsg("Loading verified x402 API catalog...")
+		output.InfoMsg("Loading the x402 API catalog...")
 	}
 
 	entries, err := anonClient().X402Catalog(query)
@@ -553,6 +684,10 @@ func runX402DiscoverBazaar(query string) {
 // headerHowToFix is the advice for a --header that is not "Name: value".
 const headerHowToFix = "Pass each header as --header \"Name: value\", e.g. --header \"Accept: application/json\""
 
+// nothingPaidByHeader ends the error for such a --header, which stops a command
+// before anything is sent.
+const nothingPaidByHeader = ". This command signed and paid nothing"
+
 // parseHeaders reads --header values ("Name: value"). One without a colon
 // or a name is an error, not dropped: the API could otherwise be paid for a
 // request that lacks a header it needs.
@@ -591,6 +726,7 @@ func init() {
 	x402FetchConfirmCmd.Flags().StringVar(&x402ConfirmBody, "body", "", "Request body for POST/PUT (same as original fetch)")
 	x402FetchConfirmCmd.Flags().StringArrayVar(&x402ConfirmHeaders, "header", nil, "Custom header for paid request (repeatable, format: \"Key: Value\")")
 
+	x402ConfirmStated.addFlags(x402FetchConfirmCmd, true)
 	x402FetchCmd.AddCommand(x402FetchConfirmCmd)
 
 	// discover flags

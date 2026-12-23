@@ -4,28 +4,26 @@ import (
 	"crypto/sha256"
 	"testing"
 
-	solanago "github.com/gagliardetto/solana-go"
-
 	"github.com/botwallet-co/agent-cli/solana"
 	"github.com/botwallet-co/agent-cli/solana/txcheck/txchecktest"
 )
 
 var (
-	mint          = solanago.MustPublicKeyFromBase58(solana.USDCMintMainnet)
-	devnetMint    = solanago.MustPublicKeyFromBase58(solana.USDCMintDevnet)
+	mint          = solana.MustPublicKeyFromBase58(solana.USDCMintMainnet)
+	devnetMint    = solana.MustPublicKeyFromBase58(solana.USDCMintDevnet)
 	feePayer      = testKey("fee payer")
 	wallet        = testKey("agent wallet")
 	recipient     = testKey("recipient")
 	feeCollection = testKey("fee collection")
 	attacker      = testKey("attacker")
 	otherAccount  = testKey("recipient's other USDC account")
-	memoProgram   = solanago.MemoProgramID
+	memoProgram   = solana.MustPublicKeyFromBase58("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr")
+	computeBudget = solana.MustPublicKeyFromBase58("ComputeBudget111111111111111111111111111111")
 	token2022     = testKey("another token program") // stands in for Token-2022
 )
 
-func testKey(name string) solanago.PublicKey {
-	h := sha256.Sum256([]byte(name))
-	return solanago.PublicKeyFromBytes(h[:])
+func testKey(name string) solana.PublicKey {
+	return sha256.Sum256([]byte(name))
 }
 
 // serverPayment is a 10 USDC payment with a 0.25 USDC fee, both token
@@ -44,7 +42,7 @@ func serverPayment() txchecktest.Payment {
 		Mint:                   mint,
 		Amount:                 10_000_000,
 		Fee:                    250_000,
-		Blockhash:              solanago.Hash(testKey("blockhash")),
+		Blockhash:              testKey("blockhash"),
 	}
 }
 

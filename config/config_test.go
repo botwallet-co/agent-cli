@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -23,6 +25,7 @@ func useTempHome(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv(ConfigDirEnv, "")
+	t.Setenv(WalletEnv, "")
 	return filepath.Join(home, ".botwallet")
 }
 
@@ -245,6 +248,107 @@ func TestStaleLockIsTakenOver(t *testing.T) {
 	}
 }
 
+// A lock that can't be created at all is reported soon, not after the wait
+// for another holder.
+func TestLockInAnUnwritableFolderFailsSoon(t *testing.T) {
+	start := time.Now()
+	release, err := acquireLock(filepath.Join(t.TempDir(), "missing", lockFileName))
+	if err == nil {
+		release()
+		t.Fatal("a lock was made in a folder that does not exist")
+	}
+	if errors.Is(err, ErrConfigBusy) {
+		t.Errorf("error = %v, want the real cause", err)
+	}
+	if took := time.Since(start); took > lockWait/2 {
+		t.Errorf("it took %v", took)
+	}
+}
+
+// Several waiting processes see the same stale lock. Only one may delete it,
+// and never the new lock of the one that went first, so they all still take
+// turns.
+func TestStaleLockTakeoverKeepsTurns(t *testing.T) {
+	lock := filepath.Join(t.TempDir(), lockFileName)
+	old := time.Now().Add(-2 * lockStaleAfter)
+	for round := 0; round < 4; round++ {
+		if err := os.WriteFile(lock, []byte("12345 crashed\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(lock, old, old); err != nil {
+			t.Fatal(err)
+		}
+		var inside, overlaps atomic.Int32
+		var wg sync.WaitGroup
+		for i := 0; i < 5; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				release, err := acquireLock(lock)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if inside.Add(1) != 1 {
+					overlaps.Add(1)
+				}
+				time.Sleep(time.Millisecond)
+				inside.Add(-1)
+				release()
+			}()
+		}
+		wg.Wait()
+		if n := overlaps.Load(); n != 0 {
+			t.Fatalf("round %d: %d processes held the lock together", round, n)
+		}
+	}
+	if _, err := os.Stat(lock + takeoverSuffix); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("takeover file left behind: %v", err)
+	}
+}
+
+// A holder that took so long that its lock was taken over leaves the new
+// holder's lock alone.
+func TestReleaseKeepsAnotherHoldersLock(t *testing.T) {
+	lock := filepath.Join(t.TempDir(), lockFileName)
+	if err := os.WriteFile(lock, []byte("another holder\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	releaseLock(lock, "me\n", lockStaleAfter+time.Second)
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("the other holder's lock is gone: %v", err)
+	}
+}
+
+// Folders the CLI creates, and the files in them, are closed to other
+// accounts; files opened to them get a warning.
+func TestWalletFilesArePrivate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "home")
+	t.Setenv(ConfigDirEnv, dir)
+	if w := StorageWarning(); w != "" {
+		t.Errorf("warning without files: %q", w)
+	}
+	saved, err := AddWalletWithInfo("my-bot", "u", "My Bot", "k", "a", testMnemonic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := StorageWarning(); w != "" {
+		t.Errorf("warning for new files: %q", w)
+	}
+	seed := filepath.Join(dir, "seeds", saved.LocalName+".seed")
+	if runtime.GOOS == "windows" {
+		// S-1-1-0 is Everyone
+		if out, err := exec.Command("icacls", seed, "/grant", "*S-1-1-0:R").CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	} else if err := os.Chmod(seed, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if w := StorageWarning(); !strings.Contains(w, seed) {
+		t.Errorf("warning = %q, want it to name %s", w, seed)
+	}
+}
+
 func TestSaveConfigReplacesFileWholly(t *testing.T) {
 	dir := useTempHome(t)
 	if err := saveConfig(Dir(dir), &Config{Wallets: map[string]WalletEntry{"a": {Username: "a"}}}); err != nil {
@@ -281,6 +385,50 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// A wallet that is here already keeps its one entry and seed file. An entry
+// that can't sign for it does not count.
+func TestSameWalletIsNotAddedTwice(t *testing.T) {
+	dir := useTempHome(t)
+	add := func(apiKey, address, words string) SavedWallet {
+		t.Helper()
+		saved, err := AddWalletWithInfo("bot", "bot-user", "bot", apiKey, address, words)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	first := add("key-1", "addr-1", phrase("one"))
+	if first.Existing != nil {
+		t.Errorf("a new wallet is reported as existing: %+v", first)
+	}
+	again := add("key-2", "addr-1", phrase("one"))
+	if again.Existing == nil || again.Existing.APIKey != "key-1" || again.LocalName != "bot" || again.SeedPath != first.SeedPath ||
+		again.Default != "bot" || again.TotalWallets != 1 {
+		t.Errorf("the same wallet again = %+v, want the entry that is there", again)
+	}
+	if files, _ := os.ReadDir(filepath.Join(dir, "seeds")); len(files) != 1 {
+		t.Errorf("%d seed files, want 1", len(files))
+	}
+
+	for name, other := range map[string]SavedWallet{
+		"other words":   add("key-1", "addr-1", phrase("two")),
+		"other address": add("key-1", "addr-2", phrase("one")),
+		"no address":    add("key-1", "", phrase("one")),
+	} {
+		if other.Existing != nil {
+			t.Errorf("%s: taken for a wallet that is here", name)
+		}
+	}
+
+	if err := os.Remove(first.SeedPath); err != nil {
+		t.Fatal(err)
+	}
+	restored := add("key-1", "addr-1", phrase("one"))
+	if words, err := LoadWalletSeed(restored.LocalName); restored.Existing != nil || err != nil || words != phrase("one") {
+		t.Errorf("import of a wallet whose seed file is missing = %+v, %q, %v", restored, words, err)
+	}
 }
 
 func TestSecondWalletNeverOverwritesFirstSeed(t *testing.T) {
@@ -452,6 +600,33 @@ func TestNewWalletSeedLifecycle(t *testing.T) {
 	}
 }
 
+// Registering the same wallet again finds its entry instead of adding another.
+func TestRegisterWalletTwiceKeepsOneEntry(t *testing.T) {
+	useTempHome(t)
+	localName, seedPath, err := SaveNewSeed("bot", phrase("one"), "Addr111")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		saved, err := RegisterWallet(localName, "bot-1234", "bot", "key-1", "Addr111")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.LocalName != "bot" || saved.SeedPath != seedPath || saved.TotalWallets != 1 {
+			t.Errorf("call %d: %+v", i+1, saved)
+		}
+	}
+	cfg, err := LoadConfig()
+	if err != nil || len(cfg.Wallets) != 1 || cfg.DefaultWallet != "bot" {
+		t.Errorf("config = %+v, %v; want one wallet, bot", cfg, err)
+	}
+
+	// Another wallet under the same name still gets its own entry.
+	if saved, err := RegisterWallet(localName, "bot-5678", "bot", "key-2", "Addr222"); err != nil || saved.LocalName != "bot-2" {
+		t.Errorf("another wallet: %+v, %v", saved, err)
+	}
+}
+
 func TestPrepareNewWalletRejectsBrokenConfig(t *testing.T) {
 	dir := useTempHome(t)
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -500,8 +675,8 @@ func TestResolveWallet(t *testing.T) {
 		useTempHome(t)
 		t.Setenv("BOTWALLET_API_KEY", "")
 		t.Setenv("BW_API_KEY", "")
-		// "alpha" is added last, so it is the default wallet.
-		for _, w := range []string{"beta", "alpha"} {
+		// "alpha" is added first, so it is the default wallet.
+		for _, w := range []string{"alpha", "beta"} {
 			if _, err := AddWalletWithInfo(w, w+"-user", w, "key-"+w, "addr-"+w, phrase(w)); err != nil {
 				t.Fatal(err)
 			}
@@ -530,6 +705,14 @@ func TestResolveWallet(t *testing.T) {
 		{name: "env key for another wallet than --wallet", walletFlag: "alpha", env: map[string]string{"BOTWALLET_API_KEY": "key-beta"},
 			wantErr: &WalletConflictError{}},
 		{name: "unknown --api-key with --wallet", apiKeyFlag: "key-elsewhere", walletFlag: "alpha", wantErr: &WalletConflictError{}},
+		{name: "BOTWALLET_WALLET", env: map[string]string{WalletEnv: "beta"}, wantKey: "key-beta", wantSource: WalletEnv, wantLocal: "beta"},
+		{name: "--wallet beats BOTWALLET_WALLET", walletFlag: "alpha", env: map[string]string{WalletEnv: "beta"},
+			wantKey: "key-alpha", wantSource: "--wallet", wantLocal: "alpha"},
+		{name: "BOTWALLET_WALLET with its own key", env: map[string]string{WalletEnv: "beta", "BOTWALLET_API_KEY": "key-beta"},
+			wantKey: "key-beta", wantSource: WalletEnv, wantLocal: "beta"},
+		{name: "BOTWALLET_WALLET with another wallet's key", env: map[string]string{WalletEnv: "alpha", "BOTWALLET_API_KEY": "key-beta"},
+			wantErr: &WalletConflictError{}},
+		{name: "unknown BOTWALLET_WALLET", env: map[string]string{WalletEnv: "gamma"}, wantErr: &WalletNotFoundError{}},
 		{name: "unknown --wallet", walletFlag: "gamma", wantErr: &WalletNotFoundError{}},
 		{name: "env key with no local wallet never uses the default's Key 1",
 			env: map[string]string{"BOTWALLET_API_KEY": "key-elsewhere"}, wantKey: "key-elsewhere", wantSource: "BOTWALLET_API_KEY"},

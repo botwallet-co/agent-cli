@@ -15,34 +15,45 @@ import (
 // another wallet's key. Rules (the MCP server should follow the same):
 //
 //  1. The API key comes from, in order: --api-key, BOTWALLET_API_KEY,
-//     BW_API_KEY, --wallet, the default wallet.
-//  2. If --wallet is set and a key also comes from --api-key or an env var,
-//     the key must be that wallet's api_key. Otherwise the command stops
-//     with WalletConflictError instead of quietly picking one.
+//     BW_API_KEY, --wallet, BOTWALLET_WALLET, the default wallet.
+//  2. If a wallet is named (--wallet, else BOTWALLET_WALLET) and a key also
+//     comes from --api-key or an env var, the key must be that wallet's
+//     api_key. Otherwise the command stops with WalletConflictError instead
+//     of quietly picking one.
 //  3. A key from --api-key or an env var selects the local wallet whose
 //     api_key equals it. If none does, server calls still work, but anything
 //     that needs Key 1 (signing, export, backup) stops. It never falls back
 //     to the default wallet's Key 1.
 
+// WalletEnv is the environment variable that names the wallet to use, like
+// --wallet, which wins over it. Agents that share a computer each set their own.
+const WalletEnv = "BOTWALLET_WALLET"
+
 // ErrNoWallet means no wallet is configured on this machine.
 var ErrNoWallet = errors.New("no wallet configured")
 
-// WalletNotFoundError means --wallet names a wallet that is not in config.json.
+// WalletNotFoundError means that a wallet was named that is not in config.json.
 type WalletNotFoundError struct {
 	Name      string
+	Source    string // WalletEnv if the name comes from there, else ""
 	Available []string
 }
 
 func (e *WalletNotFoundError) Error() string {
-	return fmt.Sprintf("wallet '%s' not found. Available wallets: %v", e.Name, e.Available)
+	from := ""
+	if e.Source != "" {
+		from = " (from " + e.Source + ")"
+	}
+	return fmt.Sprintf("wallet '%s'%s not found. Available wallets: %v", e.Name, from, e.Available)
 }
 
-// WalletConflictError means --wallet and an API key from --api-key or an
-// environment variable point at different wallets.
+// WalletConflictError means the wallet named and an API key from --api-key or
+// an environment variable point at different wallets.
 type WalletConflictError struct {
-	Wallet    string // the --wallet value
-	KeySource string // "--api-key", "BOTWALLET_API_KEY" or "BW_API_KEY"
-	KeyWallet string // local wallet that owns the key, "" if none
+	Wallet       string // the wallet named
+	WalletSource string // "--wallet" or WalletEnv
+	KeySource    string // "--api-key", "BOTWALLET_API_KEY" or "BW_API_KEY"
+	KeyWallet    string // local wallet that owns the key, "" if none
 }
 
 func (e *WalletConflictError) Error() string {
@@ -50,7 +61,11 @@ func (e *WalletConflictError) Error() string {
 	if e.KeyWallet != "" {
 		owner = fmt.Sprintf("wallet '%s'", e.KeyWallet)
 	}
-	return fmt.Sprintf("--wallet %s does not match the API key from %s, which belongs to %s", e.Wallet, e.KeySource, owner)
+	named := e.WalletSource + " " + e.Wallet
+	if e.WalletSource == WalletEnv {
+		named = WalletEnv + "=" + e.Wallet
+	}
+	return fmt.Sprintf("%s does not match the API key from %s, which belongs to %s", named, e.KeySource, owner)
 }
 
 // NoLocalWalletError means the API key in use (from --api-key or an
@@ -67,7 +82,7 @@ func (e *NoLocalWalletError) Error() string {
 // ResolvedWallet is the wallet a command acts as.
 type ResolvedWallet struct {
 	APIKey    string       // "" if no key is configured anywhere
-	KeySource string       // "--api-key", "BOTWALLET_API_KEY", "BW_API_KEY", "--wallet" or "default wallet"
+	KeySource string       // "--api-key", "BOTWALLET_API_KEY", "BW_API_KEY", "--wallet", WalletEnv or "default wallet"
 	LocalName string       // local wallet name; "" if no local wallet has APIKey
 	Entry     *WalletEntry // nil if no local wallet has APIKey
 	ConfigErr error        // set if config.json could not be read
@@ -83,7 +98,7 @@ func (r *ResolvedWallet) RequireLocal() error {
 		return nil
 	case r.ConfigErr != nil:
 		return r.ConfigErr
-	case r.KeySource != "" && r.KeySource != "default wallet" && r.KeySource != "--wallet":
+	case r.APIKey != "": // from a flag or the environment: any other source has an Entry
 		return &NoLocalWalletError{KeySource: r.KeySource}
 	default:
 		return ErrNoWallet
@@ -100,19 +115,23 @@ func (r *ResolvedWallet) SeedPath() string {
 func ResolveWallet(apiKeyFlag, walletFlag string) (*ResolvedWallet, error) {
 	key, source := explicitAPIKey(apiKeyFlag)
 
-	if walletFlag != "" {
+	if walletName, walletSource := namedWallet(walletFlag); walletName != "" {
 		cfg, dir, err := loadConfig()
 		if err != nil {
 			return nil, err
 		}
-		entry, ok := cfg.Wallets[walletFlag]
+		entry, ok := cfg.Wallets[walletName]
 		if !ok {
-			return nil, &WalletNotFoundError{Name: walletFlag, Available: walletNames(cfg)}
+			notFound := &WalletNotFoundError{Name: walletName, Available: walletNames(cfg)}
+			if walletSource == WalletEnv {
+				notFound.Source = WalletEnv
+			}
+			return nil, notFound
 		}
 		if key != "" && key != entry.APIKey {
-			return nil, &WalletConflictError{Wallet: walletFlag, KeySource: source, KeyWallet: walletForAPIKey(cfg, key)}
+			return nil, &WalletConflictError{Wallet: walletName, WalletSource: walletSource, KeySource: source, KeyWallet: walletForAPIKey(cfg, key)}
 		}
-		return &ResolvedWallet{APIKey: entry.APIKey, KeySource: "--wallet", LocalName: walletFlag, Entry: &entry, dir: dir}, nil
+		return &ResolvedWallet{APIKey: entry.APIKey, KeySource: walletSource, LocalName: walletName, Entry: &entry, dir: dir}, nil
 	}
 
 	cfg, dir, cfgErr := loadConfig()
@@ -138,6 +157,54 @@ func ResolveWallet(apiKeyFlag, walletFlag string) (*ResolvedWallet, error) {
 		return &ResolvedWallet{}, nil
 	}
 	return &ResolvedWallet{APIKey: entry.APIKey, KeySource: "default wallet", LocalName: cfg.DefaultWallet, Entry: &entry, dir: dir}, nil
+}
+
+// namedWallet returns the local wallet name given by flag or environment, and
+// its source.
+func namedWallet(walletFlag string) (name, source string) {
+	if walletFlag != "" {
+		return walletFlag, "--wallet"
+	}
+	// The name is written out for the variable list made from the sources
+	return os.Getenv("BOTWALLET_WALLET"), WalletEnv
+}
+
+// ResolveStoredWallet returns the wallet in config.json that a command changes
+// the stored API key of. Unlike ResolveWallet it does not stop at a key in the
+// environment, which may be the old one: that key only picks its wallet when
+// none is named.
+func ResolveStoredWallet(walletFlag string) (*ResolvedWallet, error) {
+	cfg, dir, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	name, source := namedWallet(walletFlag)
+	if name == "" {
+		if key, keySource := explicitAPIKey(""); key != "" {
+			name, source = walletForAPIKey(cfg, key), keySource
+		}
+	}
+	if name == "" {
+		name, source = cfg.DefaultWallet, "default wallet"
+	}
+	entry, ok := cfg.Wallets[name]
+	switch {
+	case ok:
+		return &ResolvedWallet{APIKey: entry.APIKey, KeySource: source, LocalName: name, Entry: &entry, dir: dir}, nil
+	case len(cfg.Wallets) == 0:
+		return nil, ErrNoWallet
+	}
+	notFound := &WalletNotFoundError{Name: name, Available: walletNames(cfg)}
+	if source == WalletEnv {
+		notFound.Source = WalletEnv
+	}
+	return nil, notFound
+}
+
+// APIKeyEnvInUse returns the environment variable an API key comes from, or "".
+func APIKeyEnvInUse() string {
+	_, name := explicitAPIKey("")
+	return name
 }
 
 // explicitAPIKey returns a key given by flag or environment, and its source.

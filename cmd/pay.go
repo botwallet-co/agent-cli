@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/botwallet-co/agent-cli/config"
 	"github.com/botwallet-co/agent-cli/output"
 	"github.com/botwallet-co/agent-cli/solana"
 )
@@ -13,6 +14,7 @@ var (
 	payNote           string
 	payReference      string
 	payPaylinkID      string
+	payMax            string
 	payIdempotencyKey string
 )
 
@@ -27,6 +29,8 @@ STEP 1: botwallet pay @recipient 10.00
 STEP 2: botwallet pay confirm <transaction_id>
         FROST threshold signs the transaction and submits to Solana
 
+` + paymentFeesText + `
+
 Subcommands:
   confirm   FROST sign and submit a payment (Step 2)
   preview   Check if you can afford a payment before creating it
@@ -34,38 +38,56 @@ Subcommands:
   cancel    Cancel a pending payment
 
 You can pay:
-- A merchant by username: botwallet pay @botverse 10.00
-- Another agent by username: botwallet pay @claude-research 5.00
+- Another agent by username: botwallet pay @data-bot 5.00
 - A Solana address: botwallet pay 7xK...abc 5.00
-- A payment link: botwallet pay --paylink pl_abc123`,
+- A payment link, by its URL, its short code or its request id:
+  botwallet pay --paylink https://botwallet.co/pay/3F2A9C01BD
+
+A payment link names its recipient and amount. Say what you expect and the
+command stops, before anything is created, if the link asks for something else
+or can't be checked:
+give the recipient, the amount or both after the link, or the highest price you
+accept with --max. A link takes no --note or --reference.`,
 	Example: `  # Two-step payment flow:
-  botwallet pay @merchant 10.00           # Step 1: Create intent
+  botwallet pay @data-bot 10.00           # Step 1: Create intent
   botwallet pay confirm <transaction_id>  # Step 2: FROST sign & submit
 
   # With options:
-  botwallet pay @merchant 10.00 --note "API payment"
-  botwallet pay --paylink pl_abc123
+  botwallet pay @data-bot 10.00 --note "API payment"
+  botwallet pay --paylink 3F2A9C01BD
+  botwallet pay --paylink 3F2A9C01BD @data-bot 10.00   # Only if it is this
+  botwallet pay --paylink 3F2A9C01BD --max 25.00       # Only up to this price
 
   # Manage payments:
   botwallet pay list
-  botwallet pay preview @merchant 10.00
+  botwallet pay preview @data-bot 10.00
   botwallet pay cancel <transaction_id>`,
-	Args: cobra.RangeArgs(0, 2),
+	Args: cobra.RangeArgs(0, 3),
 	Run:  runPayCreate,
 }
 
 func runPayCreate(cmd *cobra.Command, args []string) {
-	client := authedClient()
+	wallet, client := authedWallet()
 	var result map[string]interface{}
 	var err error
+	asked := askedTransfer{kind: config.AgreedPayment}
 
-	// Pay by paylink ID
-	if payPaylinkID != "" {
-		result, err = client.PayRequest(payPaylinkID, payIdempotencyKey)
+	paylink := strings.TrimSpace(payPaylinkID)
+	if paylink == "" && len(args) > 0 && isPaylinkURL(args[0]) {
+		paylink, args = args[0], args[1:]
+	}
+
+	// Pay a payment link: its URL, short code or request id, as given
+	if paylink != "" {
+		asked, result, err = payPaylink(client, paylink, args)
 	} else {
 		// Pay by recipient + amount
-		if len(args) < 2 {
-			exitValidationError("Missing required arguments", "Usage: botwallet pay <recipient> <amount> OR botwallet pay --paylink <id>")
+		if payMax != "" {
+			exitValidationError("--max is the highest price you accept for a payment link", "Usage: botwallet pay --paylink <link, code or id> --max <amount>")
+			return
+		}
+		if len(args) != 2 {
+			exitValidationError("Expected a recipient and an amount", "Usage: botwallet pay <recipient> <amount> OR botwallet pay --paylink <link, code or id>")
 			return
 		}
 
@@ -85,6 +107,11 @@ func runPayCreate(cmd *cobra.Command, args []string) {
 			return
 		}
 
+		asked.typed = args[0]
+		asked.amount = config.BaseUnits(amountCents) * centUnits
+		if solana.IsValidAddress(to) {
+			asked.recipient = to
+		}
 		result, err = client.Pay(to, centsToDollars(amountCents), payNote, payReference, payIdempotencyKey)
 	}
 
@@ -93,9 +120,22 @@ func runPayCreate(cmd *cobra.Command, args []string) {
 		return
 	}
 
+	rememberAgreement(asked, wallet, result)
+	nameActingWallet(result, wallet)
+
 	// Format based on status
 	output.FormatPayInitiated(result)
 }
+
+// accountSetupFee is the one-time fee for a recipient whose address has no
+// USDC account yet. It is on the price list; the exact fee of a request is in
+// the server's reply.
+const accountSetupFee = "$0.25"
+
+// paymentFeesText states what a payment costs, as the price list on
+// botwallet.co/pricing does.
+const paymentFeesText = `Fee: 1% of the amount, at least $0.01, on top of the amount. Paying an address
+that has no USDC account yet adds ` + accountSetupFee + ` once.`
 
 // stripAtPrefix removes leading @ from usernames for API calls
 // This allows users to type @username or username - both will work
@@ -107,12 +147,15 @@ func init() {
 	payCmd.Flags().StringVar(&payNote, "note", "", "Note visible to recipient")
 	payCmd.Flags().StringVar(&payNote, "memo", "", "Note visible to recipient (alias for --note)")
 	payCmd.Flags().StringVar(&payReference, "reference", "", "Your internal reference ID")
-	payCmd.Flags().StringVar(&payPaylinkID, "paylink", "", "Pay a payment link by ID")
-	payCmd.Flags().StringVar(&payIdempotencyKey, "idempotency-key", "", "Idempotency key to prevent duplicate payments")
+	payCmd.Flags().StringVar(&payPaylinkID, "paylink", "", "Pay a payment link: its URL, short code or request id")
+	payCmd.Flags().StringVar(&payMax, "max", "", "With a payment link: the highest price in USD you accept, without the fee")
+	payCmd.Flags().StringVar(&payIdempotencyKey, "idempotency-key", "", "Never pays twice: choose it before the first call, and use the same one when you retry")
 	_ = payCmd.Flags().MarkHidden("memo")
 
 	payCmd.SetFlagErrorFunc(negativeAmountFlagError("botwallet pay @recipient 5.00"))
 }
+
+var payStated statedTransfer
 
 var payConfirmCmd = &cobra.Command{
 	Use:   "confirm <transaction_id>",
@@ -120,31 +163,47 @@ var payConfirmCmd = &cobra.Command{
 	Long: `Sign and submit a previously initiated payment.
 
 This command:
-1. Retrieves the transaction from the server
-2. Shows the transaction details (amount, recipient, fee)
+1. Looks up what you agreed to when you ran 'botwallet pay' on this computer
+2. Retrieves the transaction from the server and checks that it pays that
+   recipient that amount, for at most the fee you were shown. If not, it
+   stops and nothing is signed
 3. Performs FROST threshold signing (agent + server cooperate)
 4. Server submits to Solana blockchain
 
 Your key share (S1) is used locally to produce a partial signature.
 The server uses its share (S2) to produce the other half.
-Neither party can sign alone — both must cooperate.
+Once Key 1 (S1) is proven, neither party can sign alone. This CLI proves it when
+it creates the wallet; a wallet made by an older version is proven by its first
+signature.
+
+` + paymentFeesText + `
+
+If the payment was requested on another computer or by an older version, there
+is no record here. State what you agreed to, from your own notes, with
+--expect-to and --expect-amount. If you don't know, cancel the payment and make
+it again.
 
 Only works for transactions with status:
 - PRE-APPROVED (guard rails passed)
 - APPROVED (human owner approved)
 
-Transactions expire after 48 hours.`,
-	Example: `  botwallet pay confirm abc12345-6789-...
+An approval request to your owner expires after 24 hours, and a transaction
+after 48 hours.`,
+	Example: `  botwallet pay confirm 3f6c1a2e-9b4d-4e8f-a1c2-7d5e9f0b1a23
   
   # Full flow:
-  botwallet pay @merchant 10.00   # Step 1: Initiate
-  botwallet pay confirm <id>      # Step 2: Execute`,
+  botwallet pay @data-bot 10.00   # Step 1: Initiate
+  botwallet pay confirm <id>      # Step 2: Execute
+
+  # A payment requested on another computer:
+  botwallet pay confirm <id> --expect-to 7xK...abc --expect-amount 10.00`,
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		wallet, client := authedWallet()
 
 		transactionID := args[0]
 		target := paymentTarget(transactionID)
+		target.wallet = wallet
 
 		// Load Key 1 first: if it is missing or belongs to another wallet,
 		// stop before the server starts processing the payment.
@@ -153,6 +212,9 @@ Transactions expire after 48 hours.`,
 			exitSigningError(err, target)
 			return
 		}
+
+		target.stated = !payStated.empty()
+		agreed := requireAgreement(config.AgreedPayment, target, payStated, signer)
 
 		if output.IsHumanOutput() {
 			output.InfoMsg("Retrieving transaction %s...", transactionID)
@@ -173,7 +235,7 @@ Transactions expire after 48 hours.`,
 
 		output.PaymentConfirmSummary(confirmResult)
 
-		intent, err := exactTransferIntent(confirmResult)
+		intent, err := agreed.intent(confirmResult)
 		if err != nil {
 			exitSigningError(err, target)
 			return
@@ -185,6 +247,8 @@ Transactions expire after 48 hours.`,
 			return
 		}
 
+		agreed.forget()
+		nameActingWallet(submitResult, wallet)
 		output.FormatPaySuccess(submitResult)
 	},
 }
@@ -200,9 +264,14 @@ Checks:
 - Within spending limits
 - No guard rails blocking the payment
 
+` + paymentFeesText + `
+
+The answer needs_approval means that you have enough money and that your owner
+has to approve this payment: run 'botwallet pay' to ask them.
+
 This helps you avoid failed payment attempts and understand
 exactly what will happen before committing to a payment.`,
-	Example: `  botwallet pay preview @botverse 10.00
+	Example: `  botwallet pay preview @data-bot 10.00
   botwallet pay preview @claude-research 5.50`,
 	Args: cobra.ExactArgs(2),
 	Run: func(cmd *cobra.Command, args []string) {
@@ -312,7 +381,7 @@ Only works for transactions with status:
 - APPROVED (owner approved but not yet confirmed)
 
 Completed, failed, or expired transactions cannot be cancelled.`,
-	Example: `  botwallet pay cancel abc12345-6789-...
+	Example: `  botwallet pay cancel 3f6c1a2e-9b4d-4e8f-a1c2-7d5e9f0b1a23
   
   # Check what's pending first:
   botwallet pay list`,
@@ -328,11 +397,13 @@ Completed, failed, or expired transactions cannot be cancelled.`,
 			return
 		}
 
+		_ = config.DeleteAgreedTransfer(transactionID)
 		output.FormatPaymentCancelled(result)
 	},
 }
 
 func init() {
+	payStated.addFlags(payConfirmCmd, false)
 	payCmd.AddCommand(payConfirmCmd)
 	payCmd.AddCommand(payPreviewCmd)
 	payCmd.AddCommand(payListCmd)

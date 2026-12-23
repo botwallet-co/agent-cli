@@ -3,13 +3,7 @@ package solana
 import (
 	"fmt"
 	"strings"
-
-	solanago "github.com/gagliardetto/solana-go"
 )
-
-// base58Alphabet is the Bitcoin base58 alphabet Solana addresses use: no 0,
-// O, I or l.
-const base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 // LooksLikeAddress reports whether s has the length and characters of a
 // Solana address. The server treats such a recipient as an address, not a
@@ -35,15 +29,15 @@ func IsValidAddress(addr string) bool {
 	if !LooksLikeAddress(addr) {
 		return false
 	}
-	_, err := solanago.PublicKeyFromBase58(addr)
+	_, err := PublicKeyFromBase58(addr)
 	return err == nil
 }
 
 // AddressString returns the base58 Solana address of a 32-byte public key.
 // Anything else is not an address and is shown in hex.
 func AddressString(key []byte) string {
-	if len(key) != solanago.PublicKeyLength {
+	if len(key) != PublicKeyLength {
 		return fmt.Sprintf("%x (%d bytes, not an address)", key, len(key))
 	}
-	return solanago.PublicKeyFromBytes(key).String()
+	return PublicKey(key).String()
 }

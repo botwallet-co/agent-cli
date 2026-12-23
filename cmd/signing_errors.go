@@ -18,7 +18,9 @@
 //     not to create a new payment.
 //   - x402_sign_complete never submits to Solana; the CLI sends the signed
 //     transaction to the API itself, so a lost answer means nothing was
-//     paid and x402 fetch confirm can simply be run again.
+//     paid. x402 fetch confirm run again finishes the payment, or answers
+//     ALREADY_CONFIRMED if the server had already signed it: it signs an
+//     x402 payment once.
 
 package cmd
 
@@ -37,10 +39,12 @@ import (
 // say how to retry the confirm or check where the item is.
 type signingTarget struct {
 	id      string
-	what    string // "payment", "withdrawal", "x402 payment"
-	retry   string // runs this confirm again
-	check   string // shows the item's status; "" when there is no such command
-	newItem string // what to create if this one can no longer be sent
+	what    string                 // "payment", "withdrawal", "x402 payment"
+	retry   string                 // runs this confirm again
+	check   string                 // shows the item's status; "" when there is no such command
+	newItem string                 // what to create if this one can no longer be sent
+	wallet  *config.ResolvedWallet // the wallet that signs
+	stated  bool                   // the agent stated what it agreed to with --expect flags
 }
 
 func paymentTarget(id string) signingTarget {
@@ -68,7 +72,8 @@ func (t signingTarget) retryAdvice() string {
 }
 
 // rerunAdvice says how to try a confirm again after an attempt that sent
-// nothing. x402 confirm resumes a pending payment. Pay and withdraw confirm
+// nothing. x402 confirm resumes a pending payment that the server has not
+// signed, and answers ALREADY_CONFIRMED for one it has. Pay and withdraw confirm
 // refuse a pending item with INVALID_STATUS on current servers; the failed
 // attempt never sent a partial signature, so the item can never be sent and
 // a new one is safe.
@@ -134,6 +139,7 @@ func exitIfSentUnconfirmed(err error, target signingTarget) {
 	if message == "" {
 		message = fmt.Sprintf("This %s was sent to Solana but is not confirmed yet, so it may still go through", target.what)
 	}
+	_ = config.DeleteAgreedTransfer(target.id) // sent: there is nothing left to sign
 	result := map[string]interface{}{
 		"status":         "pending",
 		"sent":           true,
@@ -148,6 +154,9 @@ func exitIfSentUnconfirmed(err error, target signingTarget) {
 	}
 	if url, _ := apiErr.Details["explorer_url"].(string); url != "" {
 		result["explorer_url"] = url
+	}
+	if target.wallet != nil {
+		nameActingWallet(result, target.wallet)
 	}
 	output.FormatSentUnconfirmed(target.what, result)
 	os.Exit(0)
@@ -178,9 +187,13 @@ func exitSigningError(err error, target signingTarget) {
 	case errors.As(err, &mismatch):
 		exitError("WALLET_MISMATCH", "Refusing to sign: "+mismatch.Error(),
 			"The API key and Key 1 in use may belong to different wallets. Check this wallet's entry with 'botwallet wallet list'; if it looks right, report this to Botwallet", nil)
+	case errors.As(err, &refused) && target.stated:
+		exitError("TRANSACTION_MISMATCH", "Refusing to sign: "+refused.Reason+". Nothing was signed and no money moved",
+			"Compare the --expect flags with your own record of what you agreed to. If they are right, do not confirm this "+target.what+". "+
+				"Never copy the values from this error or from the server's reply into the flags", nil)
 	case errors.As(err, &refused):
 		exitError("TRANSACTION_MISMATCH", "Refusing to sign: "+refused.Reason+". Nothing was signed and no money moved",
-			"Do not retry this "+target.what+". Check that the CLI talks to the real Botwallet API (--api-url, BOTWALLET_API_URL and base_url in config.json), then report this to Botwallet", nil)
+			"Do not retry this "+target.what+". Check that the CLI talks to the real Botwallet API (BOTWALLET_API_URL and base_url in config.json), then report this to Botwallet", nil)
 	case errors.As(err, &noLocal), errors.Is(err, config.ErrNoWallet), errors.Is(err, config.ErrNoHomeDir):
 		// RequireLocal found no Key 1 for the wallet in use
 		exitWalletError(err)
@@ -191,12 +204,15 @@ func exitSigningError(err error, target signingTarget) {
 		// The server's own code and advice, except where its advice
 		// ("start a new signing flow", "try again") is not a command an
 		// agent can run.
+		showOwnAddressInError(target.wallet, apiErr)
 		howToFix := apiErr.HowToFix
 		switch apiErr.Code {
 		case "SESSION_EXPIRED":
 			howToFix = target.retryAdvice()
 		case "WALLET_SUSPENDED":
 			howToFix = target.frozenAdvice()
+		case "API_KEY_REPLACED":
+			howToFix = apiKeyReplacedHowToFix
 		}
 		if howToFix == "" {
 			howToFix = getDefaultHowToFix(apiErr.Code, apiErr.Details)

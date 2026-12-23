@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -22,6 +23,10 @@ const (
 	DefaultBaseURL = "https://api.botwallet.co/v1"
 	DefaultTimeout = 30 * time.Second
 	UserAgent      = "Botwallet-CLI"
+
+	// maxReply is how much of a reply is read. The largest real ones, full
+	// pages of a list, are far smaller.
+	maxReply = 5 * 1024 * 1024
 )
 
 // Client is the Botwallet API client
@@ -30,6 +35,8 @@ type Client struct {
 	APIKey     string
 	HTTPClient *http.Client
 	Version    string
+
+	baseURLErr error // why nothing may be sent to BaseURL, or nil
 }
 
 // Version info (set from main via SetVersion)
@@ -41,7 +48,8 @@ func SetVersion(v string) {
 }
 
 // New creates an API client for baseURL ("" means DefaultBaseURL). apiKey
-// may be "" for the calls that need no authentication.
+// may be "" for the calls that need no authentication. If baseURL is one an API
+// key must not be sent to (CheckBaseURL), every call returns that error.
 func New(apiKey, baseURL string) *Client {
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
@@ -50,6 +58,8 @@ func New(apiKey, baseURL string) *Client {
 		BaseURL: baseURL,
 		APIKey:  apiKey,
 		Version: clientVersion,
+
+		baseURLErr: CheckBaseURL(baseURL),
 		HTTPClient: &http.Client{
 			Timeout: DefaultTimeout,
 		},
@@ -116,6 +126,10 @@ func (c *Client) Call(action string, data map[string]interface{}) (map[string]in
 
 // CallWithIdempotency makes an API call with an idempotency key
 func (c *Client) CallWithIdempotency(action string, data map[string]interface{}, idempotencyKey string) (map[string]interface{}, error) {
+	if c.baseURLErr != nil {
+		return nil, c.baseURLErr
+	}
+
 	// Build request body
 	body := map[string]interface{}{
 		"action": action,
@@ -139,7 +153,6 @@ func (c *Client) CallWithIdempotency(action string, data map[string]interface{},
 
 	// Set headers
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", fmt.Sprintf("%s/%s", UserAgent, c.Version))
 	if c.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	}
@@ -147,7 +160,14 @@ func (c *Client) CallWithIdempotency(action string, data map[string]interface{},
 		req.Header.Set("X-Idempotency-Key", idempotencyKey)
 	}
 
-	// Make request
+	return c.send(req)
+}
+
+// send makes a request and returns the data of the reply. An error reply is an
+// *APIError.
+func (c *Client) send(req *http.Request) (map[string]interface{}, error) {
+	req.Header.Set("User-Agent", fmt.Sprintf("%s/%s", UserAgent, c.Version))
+
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
@@ -155,9 +175,12 @@ func (c *Client) CallWithIdempotency(action string, data map[string]interface{},
 	defer resp.Body.Close()
 
 	// Read response body
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+	if len(respBody) > maxReply {
+		return nil, fmt.Errorf("the API reply is larger than %d bytes, so it was not read", maxReply)
 	}
 
 	// Parse response
@@ -228,14 +251,16 @@ func (c *Client) DKGInit(name string, agentModel string, ownerEmail string, meta
 }
 
 // DKGComplete finishes the FROST DKG protocol (no auth required).
-// Sends the bot's public key share (A1) and the group public key (A).
-// The server verifies A == A1 + A2 and creates the wallet.
-// SECURITY: Only public key shares cross the wire. S1 NEVER leaves the CLI.
-func (c *Client) DKGComplete(sessionID string, botPublicShare string, groupPublicKey string) (map[string]interface{}, error) {
+// Sends the bot's public key share (A1), the group public key (A) and the proof
+// that the bot knows S1 (frost.ProveKeyShare, base64).
+// The server verifies A == A1 + A2 and the proof, and creates the wallet.
+// SECURITY: Only public values cross the wire. S1 NEVER leaves the CLI.
+func (c *Client) DKGComplete(sessionID string, botPublicShare string, groupPublicKey string, shareProof string) (map[string]interface{}, error) {
 	return c.Call("dkg_complete", map[string]interface{}{
 		"session_id":         sessionID,
 		"agent_public_share": botPublicShare,
 		"group_public_key":   groupPublicKey,
+		"agent_share_proof":  shareProof,
 	})
 }
 
@@ -282,6 +307,21 @@ func (c *Client) CanIAfford(to string, amount float64) (map[string]interface{}, 
 func (c *Client) Pay(to string, amount float64, note string, reference string, idempotencyKey string) (map[string]interface{}, error) {
 	data := params{"to": to, "amount": amount}.str("note", note).str("reference", reference)
 	return c.CallWithIdempotency("pay", data, idempotencyKey)
+}
+
+// ViewPaylink returns what a payment link asks for, as the page anyone can
+// open shows it, whoever made the link (GetPaymentRequest knows only this
+// wallet's own). idOrCode is its request id or short code. No API key is sent.
+func (c *Client) ViewPaylink(idOrCode string) (map[string]interface{}, error) {
+	if c.baseURLErr != nil {
+		return nil, c.baseURLErr
+	}
+	query := url.Values{"action": {"pay"}, "request_id": {idOrCode}}
+	req, err := http.NewRequest("GET", c.BaseURL+"/public?"+query.Encode(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	return c.send(req)
 }
 
 // PayRequest fulfills a payment request
@@ -344,6 +384,12 @@ func (c *Client) CancelPaymentRequest(requestID string) (map[string]interface{},
 	return c.Call("cancel_payment_request", map[string]interface{}{
 		"request_id": requestID,
 	})
+}
+
+// Key1Shown tells the server that the 12 words of Key 1 were shown here, so the
+// owner's backup checklist can say so. No words are sent.
+func (c *Client) Key1Shown() (map[string]interface{}, error) {
+	return c.Call("key1_shown", nil)
 }
 
 // GetDepositAddress gets the deposit address
@@ -522,8 +568,9 @@ type X402PrepareRequest struct {
 }
 
 // X402Prepare creates an x402 payment intent (Step 1 server call).
-// Checks guard rails, balance, and creates a transaction record.
-func (c *Client) X402Prepare(r X402PrepareRequest) (map[string]interface{}, error) {
+// Checks guard rails, balance, and creates a transaction record. The server
+// answers a repeated idempotencyKey with the transaction it already has.
+func (c *Client) X402Prepare(r X402PrepareRequest, idempotencyKey string) (map[string]interface{}, error) {
 	data := params{
 		"url":     r.URL,
 		"pay_to":  r.PayTo,
@@ -531,7 +578,7 @@ func (c *Client) X402Prepare(r X402PrepareRequest) (map[string]interface{}, erro
 		"network": r.Network,
 		"method":  r.Method,
 	}.str("asset", r.Asset).str("scheme", r.Scheme)
-	return c.Call("x402_prepare", data)
+	return c.CallWithIdempotency("x402_prepare", data, idempotencyKey)
 }
 
 // X402Confirm confirms an x402 payment and builds the Solana transaction (Step 2a).

@@ -6,7 +6,7 @@ Thank you for your interest in contributing to the Botwallet CLI! This guide wil
 
 ### Prerequisites
 
-- Go 1.24 or later
+- Go 1.27.5 or later. An older Go (from 1.21) downloads 1.27.5 by itself the first time you build.
 - Make (optional, for convenience commands)
 
 ### Building
@@ -67,7 +67,8 @@ cmd/             Cobra commands, one file per command group (wallet_*.go for
 api/             HTTP client for the Botwallet API
 config/          Multi-wallet configuration and key storage
 output/          JSON and human-readable output (one file per command group)
-solana/          USDC mints, cluster names and Solana address checks
+solana/          USDC mints, cluster names, Solana addresses and token account
+                 addresses
 solana/frost/    FROST 2-of-2 threshold signing and key share encoding
 solana/txcheck/  The check of every transaction before Key 1 signs it
 x402/            x402 client: probing and paying APIs, Bazaar discovery

@@ -36,7 +36,8 @@ var (
 // The message helpers take a printf format and print it with a newline, in
 // human mode only. They call fmt.Printf with their own format, so go vet
 // checks every call: pass text from the API as an argument ("%s"), never as
-// the format.
+// the format. Text arguments are printed without control characters
+// (cleanText).
 
 // SuccessMsg prints a success message (human mode only)
 func SuccessMsg(format string, args ...interface{}) {
@@ -44,7 +45,7 @@ func SuccessMsg(format string, args ...interface{}) {
 		return
 	}
 	styleSuccess.Print("✅ ")
-	fmt.Printf(format, args...)
+	fmt.Printf(format, cleanArgs(args)...)
 	fmt.Println()
 }
 
@@ -54,7 +55,7 @@ func ErrorMsg(format string, args ...interface{}) {
 		return
 	}
 	styleError.Fprint(os.Stderr, "❌ ")
-	fmt.Fprintf(os.Stderr, format, args...)
+	fmt.Fprintf(os.Stderr, format, cleanArgs(args)...)
 	fmt.Fprintln(os.Stderr)
 }
 
@@ -64,7 +65,7 @@ func WarningMsg(format string, args ...interface{}) {
 		return
 	}
 	styleWarning.Print("⚠️  ")
-	fmt.Printf(format, args...)
+	fmt.Printf(format, cleanArgs(args)...)
 	fmt.Println()
 }
 
@@ -74,7 +75,7 @@ func InfoMsg(format string, args ...interface{}) {
 		return
 	}
 	styleInfo.Print("ℹ️  ")
-	fmt.Printf(format, args...)
+	fmt.Printf(format, cleanArgs(args)...)
 	fmt.Println()
 }
 
@@ -85,6 +86,6 @@ func Tip(format string, args ...interface{}) {
 	}
 	fmt.Print("\n")
 	styleDim.Print("💡 ")
-	fmt.Printf(format, args...)
+	fmt.Printf(format, cleanArgs(args)...)
 	fmt.Println()
 }

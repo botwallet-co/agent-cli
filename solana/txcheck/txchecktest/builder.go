@@ -11,7 +11,7 @@ package txchecktest
 import (
 	"encoding/binary"
 
-	solanago "github.com/gagliardetto/solana-go"
+	"github.com/botwallet-co/agent-cli/solana"
 )
 
 // Instruction is a compiled instruction.
@@ -24,14 +24,14 @@ type Instruction struct {
 // Message is a legacy Solana message.
 type Message struct {
 	Header       [3]byte
-	Keys         []solanago.PublicKey
-	Blockhash    solanago.Hash
+	Keys         []solana.PublicKey
+	Blockhash    [32]byte
 	Instructions []Instruction
 }
 
 // Index returns the position of key in m.Keys, adding it at the end if it
 // is not there yet (the server's addAccount).
-func (m *Message) Index(key solanago.PublicKey) uint8 {
+func (m *Message) Index(key solana.PublicKey) uint8 {
 	for i, k := range m.Keys {
 		if k == key {
 			return uint8(i)
@@ -62,24 +62,24 @@ func (m *Message) Bytes() []byte {
 
 // Payment describes one confirm on the server.
 type Payment struct {
-	FeePayer               solanago.PublicKey
-	Wallet                 solanago.PublicKey // sender, the transfer authority
-	Source                 solanago.PublicKey // sender's USDC token account
-	Recipient              solanago.PublicKey
-	RecipientAccount       solanago.PublicKey // recipient's USDC token account
+	FeePayer               solana.PublicKey
+	Wallet                 solana.PublicKey // sender, the transfer authority
+	Source                 solana.PublicKey // sender's USDC token account
+	Recipient              solana.PublicKey
+	RecipientAccount       solana.PublicKey // recipient's USDC token account
 	RecipientAccountExists bool
-	FeeCollection          solanago.PublicKey
-	FeeAccount             solanago.PublicKey // fee collection's USDC token account
+	FeeCollection          solana.PublicKey
+	FeeAccount             solana.PublicKey // fee collection's USDC token account
 	FeeAccountExists       bool
-	Mint                   solanago.PublicKey
+	Mint                   solana.PublicKey
 	Amount                 uint64
 	Fee                    uint64
-	Blockhash              solanago.Hash
+	Blockhash              [32]byte
 }
 
 // ATA returns owner's associated token account for mint.
-func ATA(owner, mint solanago.PublicKey) solanago.PublicKey {
-	ata, _, err := solanago.FindAssociatedTokenAddress(owner, mint)
+func ATA(owner, mint solana.PublicKey) solana.PublicKey {
+	ata, err := solana.AssociatedTokenAddress(owner, mint)
 	if err != nil {
 		panic(err)
 	}
@@ -120,10 +120,10 @@ func build(p Payment, withFee bool) *Message {
 			feeCollection = m.Index(p.FeeCollection)
 		}
 		mint = m.Index(p.Mint)
-		system = m.Index(solanago.SystemProgramID)
-		ataProgram = m.Index(solanago.SPLAssociatedTokenAccountProgramID)
+		system = m.Index(solana.SystemProgramID)
+		ataProgram = m.Index(solana.AssociatedTokenProgramID)
 	}
-	token := m.Index(solanago.TokenProgramID)
+	token := m.Index(solana.TokenProgramID)
 
 	writable := map[uint8]bool{source: true, dest: true}
 	if withFee {

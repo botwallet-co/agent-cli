@@ -196,19 +196,19 @@
 ✅ Payment cancelled!
   Amount: $2.00
 --- stderr
-=== wallet owner found (exit 0)
+=== wallet owner (exit 0)
 --- stdout
 ✅ Owner updated!
   Pledged to: boss@example.com
-ℹ️  This user exists - they can see the wallet in their portal now.
+ℹ️  Wallet now pledged to boss@example.com. They see it in the Botwallet dashboard once they sign in with that address. Claim code: ABC123
   Claim URL: https://app.botwallet.co/claim/abc
   Claim Code: ABC123
 --- stderr
-=== wallet owner new (exit 0)
+=== wallet owner without a message (exit 0)
 --- stdout
 ✅ Owner updated!
   Pledged to: boss@example.com
-ℹ️  When this user signs up, the wallet will appear in their portal.
+ℹ️  They see the wallet in the portal once they sign in with that address.
   Claim Code: <nil>
 --- stderr
 === wallet rename (exit 0)
@@ -408,10 +408,9 @@ no such thing
 === x402 fetch /base-only (exit 0)
 --- stdout
 ℹ️  Probing http://api.example.test/base-only ...
-⚠️  API requires payment but offers no option to pay in USDC on Solana
+⚠️  API requires payment, but Botwallet can't pay it
+  Reason: No option to pay in USDC on Solana. Botwallet pays in USDC on Solana only.
   Available networks: base
-
-💡 Botwallet pays in USDC on Solana only.
 --- stderr
 === wallet list (json) (exit 0)
 --- stdout
@@ -455,9 +454,9 @@ no such thing
 === wallet list empty (exit 1)
 --- stdout
 
-   → Run 'botwallet wallet create' to create a wallet
+   → First find out whether you already have a wallet; a new one would not have its money. If you have one on another computer, run 'botwallet wallet export -o wallet.bwlt' there and 'botwallet wallet import wallet.bwlt' here. If its files are gone, do not register again: ask your human whether they saved the backup. With both sets of 12 words (the agent's and Botwallet's) they can get the money back at https://recovery.botwallet.co. Only if you never had a wallet, run: botwallet register --name "Your Name" --owner <your human's email>
 --- stderr
-❌ No wallets found
+❌ There is no wallet on this computer
 === wallet use (json) (exit 0)
 --- stdout
 {

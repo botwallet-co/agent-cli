@@ -9,28 +9,28 @@ import (
 	"github.com/botwallet-co/agent-cli/solana/frost"
 )
 
-// An export imported twice gives two local wallets for one wallet, with the
-// same username. wallet use tells them apart by local name.
+// config.json can hold two entries with the same username, for example from two
+// imports by an older version. wallet use tells them apart by local name.
 func TestWalletUseBetweenTwoCopiesOfAWallet(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv(config.ConfigDirEnv, home)
-	mnemonic, err := frost.GenerateShareMnemonic()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for i := 0; i < 2; i++ {
+		mnemonic, err := frost.GenerateShareMnemonic() // the same words would not be added again
+		if err != nil {
+			t.Fatal(err)
+		}
 		if _, err := config.AddWalletWithInfo("main", "orion-1234", "main", "bw_bot_test_orion", testAddress("orion").String(), mnemonic); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// main-2, added last, is the default.
-	run := runCLI(t, home, "http://127.0.0.1:0", nil, "wallet", "use", "main")
-	if out := run.json(t); run.exitCode != 0 || out["default"] != "main" || out["already_default"] != false {
-		t.Fatalf("exit %d, output %v; want main as the new default", run.exitCode, out)
+	// main, added first, is the default.
+	run := runCLI(t, home, "http://127.0.0.1:0", nil, "wallet", "use", "main-2")
+	if out := run.json(t); run.exitCode != 0 || out["default"] != "main-2" || out["already_default"] != false {
+		t.Fatalf("exit %d, output %v; want main-2 as the new default", run.exitCode, out)
 	}
-	if out := runCLI(t, home, "http://127.0.0.1:0", nil, "wallet", "use", "main").json(t); out["already_default"] != true {
-		t.Errorf("wallet use main again: %v, want already_default", out)
+	if out := runCLI(t, home, "http://127.0.0.1:0", nil, "wallet", "use", "main-2").json(t); out["already_default"] != true {
+		t.Errorf("wallet use main-2 again: %v, want already_default", out)
 	}
 }
 

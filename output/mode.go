@@ -17,6 +17,7 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"time"
@@ -41,8 +42,10 @@ func IsHumanOutput() bool {
 // JSON writes data as indented JSON: the output of every command in the
 // default mode.
 func JSON(data interface{}) {
-	enc := json.NewEncoder(os.Stdout)
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false) // Don't escape <, >, & - makes output cleaner
 	_ = enc.Encode(data)
+	_, _ = os.Stdout.Write(escapeUnsafe(b.Bytes()))
 }

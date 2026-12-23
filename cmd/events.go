@@ -131,8 +131,7 @@ func listedEventIDs(listed map[string]interface{}, types []string) []string {
 }
 
 // eventTypes are the event types the server writes, and what each means:
-// VALID_EVENT_TYPES in supabase/functions/bot/handlers/events.ts, less the
-// two it accepts but never writes (guardrails_updated, wallet_claimed).
+// VALID_EVENT_TYPES in supabase/functions/bot/handlers/events.ts.
 // 'botwallet docs' lists them.
 var eventTypes = []struct{ name, meaning string }{
 	{"approval_required", "an action is waiting for your owner's approval"},
@@ -152,6 +151,9 @@ var eventTypes = []struct{ name, meaning string }{
 	{"wallet_pledged", "the wallet was pledged to an owner"},
 	{"wallet_abandoned", "your owner released the wallet"},
 	{"keys_exported", "the wallet's backup keys were exported from the dashboard"},
+	{"wallet_claimed", "someone accepted the wallet and is its owner now"},
+	{"guardrails_updated", "your owner changed the limits so you can spend more"},
+	{"security_alert", "a security notice to your owner, such as a new API key or a withdrawal they started"},
 }
 
 // splitList splits a comma-separated flag value, dropping empty items.

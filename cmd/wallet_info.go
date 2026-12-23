@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -17,10 +18,14 @@ var walletInfoCmd = &cobra.Command{
 	Long: `Get detailed information about your wallet.
 
 Shows wallet ID, username, status, balance, and deposit information.
-Use this to check your wallet's claim status and overall state.`,
+Use this to check your wallet's claim status and overall state.
+
+The deposit address is compared with the one stored on this computer when the
+wallet was created. If they differ, the stored one is shown and
+deposit_address_warning says so.`,
 	Example: "  botwallet wallet info",
 	Run: func(cmd *cobra.Command, args []string) {
-		client := authedClient()
+		wallet, client := authedWallet()
 
 		result, err := client.Info()
 		if err != nil {
@@ -28,8 +33,46 @@ Use this to check your wallet's claim status and overall state.`,
 			return
 		}
 
+		showOwnDepositAddress(wallet, result)
+		if warning := config.StorageWarning(); warning != "" {
+			result["storage_warning"] = warning
+		}
+
 		output.FormatInfo(result)
 	},
+}
+
+// depositAddressWarning compares the deposit address in an API reply with the
+// wallet's own address on this computer, which comes from the group key both
+// key shares made. It returns "" when they match or none is stored.
+func depositAddressWarning(wallet *config.ResolvedWallet, reply map[string]interface{}) string {
+	shown, _ := reply["deposit_address"].(string)
+	if wallet.Entry == nil || wallet.Entry.PublicKey == "" || shown == "" || shown == wallet.Entry.PublicKey {
+		return ""
+	}
+	return fmt.Sprintf("The API named another deposit address than this wallet's own, which was stored here when it was created: %s. "+
+		"Do not send money to any other address. Tell your human, and check that BOTWALLET_API_URL and base_url in config.json are not set to another server.",
+		wallet.Entry.PublicKey)
+}
+
+// showOwnDepositAddress makes sure that reply names no other deposit address
+// than the wallet's own: a different one is replaced, with a warning, and what
+// leads to it is left out. Without an address stored here, a note says that the
+// one in reply was not compared.
+func showOwnDepositAddress(wallet *config.ResolvedWallet, reply map[string]interface{}) {
+	if wallet == nil || firstString(reply, "deposit_address") == "" {
+		return
+	}
+	if wallet.Entry == nil || wallet.Entry.PublicKey == "" {
+		reply["deposit_address_note"] = "This wallet's address is not stored on this computer, so the deposit_address from the API could not be compared with it."
+		return
+	}
+	if warning := depositAddressWarning(wallet, reply); warning != "" {
+		reply["deposit_address_warning"] = warning
+		reply["deposit_address"] = wallet.Entry.PublicKey
+		delete(reply, "funding_url")
+		delete(reply, "token_account")
+	}
 }
 
 var walletBalanceCmd = &cobra.Command{
@@ -46,13 +89,14 @@ Shows:
 Use this before making payments to ensure you have sufficient funds.`,
 	Example: "  botwallet wallet balance",
 	Run: func(cmd *cobra.Command, args []string) {
-		client := authedClient()
+		wallet, client := authedWallet()
 
 		result, err := client.Balance()
 		if err != nil {
 			handleAPIError(err)
 			return
 		}
+		showOwnDepositAddress(wallet, result)
 
 		output.FormatBalance(result)
 	},
@@ -64,20 +108,26 @@ var walletDepositCmd = &cobra.Command{
 	Long: `Get your Solana deposit address to receive USDC.
 
 Your deposit address is a Solana wallet address where you can receive
-USDC deposits. The funds will be credited to your balance within
-1-2 minutes of confirmation.
+USDC deposits. Money usually shows up within a minute or two after Solana
+confirms it. An exchange or card company can take longer to send it, cards up
+to 30 minutes.
 
 You can also share the funding URL with your human owner for an
 easier deposit experience via the web interface.`,
 	Example: "  botwallet wallet deposit",
 	Run: func(cmd *cobra.Command, args []string) {
-		client := authedClient()
+		wallet, client := authedWallet()
 
 		result, err := client.GetDepositAddress()
 		if err != nil {
 			handleAPIError(err)
 			return
 		}
+		if warning := depositAddressWarning(wallet, result); warning != "" {
+			exitError("DEPOSIT_ADDRESS_MISMATCH", warning, "Do not deposit or share an address until this is cleared up", nil)
+			return
+		}
+		showOwnDepositAddress(wallet, result) // only the note is left to add
 
 		output.FormatDepositAddress(result)
 	},
@@ -88,8 +138,9 @@ var walletOwnerCmd = &cobra.Command{
 	Short: "Update the pledged owner email",
 	Long: `Change the email address this wallet is pledged to.
 
-This only works for UNCLAIMED wallets. If your wallet is already claimed,
-you need to ask your current owner to release it from their Human Portal first.
+This only works for UNCLAIMED wallets. If your wallet already has
+an owner, that owner withdraws the money, then opens the agent in the
+Botwallet dashboard and chooses ⋯, Remove agent. After that, run this again.
 
 The new owner will see this wallet in their portal when they log in.`,
 	Example: `  botwallet wallet owner new-owner@example.com

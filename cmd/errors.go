@@ -42,16 +42,20 @@ func exitWalletError(err error) {
 	switch {
 	case errors.As(err, &notFound):
 		code, howToFix = "WALLET_NOT_FOUND", "Use 'botwallet wallet list' to see available wallets"
+		if notFound.Source != "" {
+			howToFix += ", then set " + notFound.Source + " to one of them or remove it"
+		}
 	case errors.As(err, &conflict):
 		code = "WALLET_CONFLICT"
-		howToFix = fmt.Sprintf("Use one wallet: drop --wallet to use the key from %s, or remove that key to use --wallet %s",
-			conflict.KeySource, conflict.Wallet)
+		howToFix = fmt.Sprintf("Use one wallet: drop %s to use the key from %s, or remove that key to use wallet %s",
+			conflict.WalletSource, conflict.KeySource, conflict.Wallet)
 	case errors.As(err, &noLocal):
 		code = "NO_LOCAL_WALLET"
 		howToFix = fmt.Sprintf("Use --wallet <name> for a wallet in 'botwallet wallet list' (and remove the key from %s), "+
 			"or import this wallet with 'botwallet wallet import'", noLocal.KeySource)
 	case errors.Is(err, config.ErrNoWallet):
-		code, howToFix = "NO_WALLET", "Run 'botwallet wallet create' first, or use --wallet flag"
+		exitNoWallet("NO_WALLET", "There is no wallet on this computer")
+		return
 	case errors.Is(err, config.ErrNoHomeDir):
 		code, howToFix = "NO_HOME_DIR", noHomeDirHowToFix
 	}
@@ -62,9 +66,10 @@ func exitWalletError(err error) {
 func handleAPIError(err error) {
 	var apiErr *api.APIError
 	if errors.As(err, &apiErr) {
+		showOwnAddressInError(actingWallet, apiErr)
 		// Provide default how_to_fix if API didn't supply one
 		howToFix := apiErr.HowToFix
-		if howToFix == "" {
+		if howToFix == "" || apiErr.Code == "WALLET_ALREADY_CLAIMED" || apiErr.Code == "API_KEY_REPLACED" {
 			howToFix = getDefaultHowToFix(apiErr.Code, apiErr.Details)
 		}
 		// Transform terminology for consistency
@@ -75,6 +80,19 @@ func handleAPIError(err error) {
 	}
 }
 
+// showOwnAddressInError is showOwnDepositAddress for an error reply. When the
+// reply named another address, its advice is dropped too, before any is chosen:
+// it can link to the same place.
+func showOwnAddressInError(wallet *config.ResolvedWallet, apiErr *api.APIError) {
+	showOwnDepositAddress(wallet, apiErr.Details)
+	if apiErr.Details["deposit_address_warning"] == nil {
+		return
+	}
+	if apiErr.HowToFix = getDefaultHowToFix(apiErr.Code, apiErr.Details); apiErr.HowToFix == "" {
+		apiErr.HowToFix = "Do not deposit or share an address until this is cleared up"
+	}
+}
+
 // transformErrorMessage updates error messages to use current CLI terminology
 func transformErrorMessage(msg string) string {
 	// Replace "Payment request" with "Paylink" for consistency
@@ -82,6 +100,10 @@ func transformErrorMessage(msg string) string {
 	msg = strings.ReplaceAll(msg, "payment request", "paylink")
 	return msg
 }
+
+// alreadyClaimedHowToFix is how a wallet gets another owner once it has one.
+const alreadyClaimedHowToFix = "This wallet already has an owner. To change it, the current owner withdraws the money, " +
+	"then opens the agent in the Botwallet dashboard and chooses ⋯, Remove agent. After that, run this again."
 
 // getDefaultHowToFix provides default fix suggestions for common errors
 func getDefaultHowToFix(code string, details map[string]interface{}) string {
@@ -98,7 +120,7 @@ func getDefaultHowToFix(code string, details map[string]interface{}) string {
 	case "INVALID_STATUS":
 		return "Check its current status first ('botwallet pay list --id <id>' for a payment, 'botwallet withdraw get <id>' for a withdrawal)"
 	case "UNAUTHORIZED":
-		return "Check your API key is correct. Use --api-key flag or set BOTWALLET_API_KEY"
+		return "Botwallet does not know this API key. If BOTWALLET_API_KEY is set, check or remove it; the key of a wallet on this computer is used by itself (see 'botwallet wallet list')"
 	case "WALLET_NOT_CLAIMED":
 		claimURL, hasURL := details["claim_url"].(string)
 		claimCode, hasCode := details["claim_code"].(string)
@@ -114,7 +136,9 @@ func getDefaultHowToFix(code string, details map[string]interface{}) string {
 		}
 		return "Your wallet needs to be claimed by a human owner. Run 'botwallet wallet info' to get the claim URL and code, then ask your human to claim it."
 	case "WALLET_ALREADY_CLAIMED":
-		return "This wallet is already claimed. Ask your owner to release it from their Human Portal first."
+		return alreadyClaimedHowToFix
+	case "API_KEY_REPLACED":
+		return apiKeyReplacedHowToFix
 	// Codes newer servers send. Their replies carry their own how_to_fix;
 	// these are for one that does not.
 	case "WALLET_SUSPENDED":

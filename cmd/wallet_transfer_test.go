@@ -72,7 +72,7 @@ func writeTestExport(t *testing.T, path string, payload config.BWLTPayload) *fak
 	})
 }
 
-// An import becomes the default wallet, so a file whose Key 1 or address
+// A file whose Key 1 or address
 // could not be used is refused before anything is saved.
 func TestWalletImportRefusesUnusableKeys(t *testing.T) {
 	words, err := frost.GenerateShareMnemonic()
@@ -99,8 +99,11 @@ func TestWalletImportRefusesUnusableKeys(t *testing.T) {
 			if msg, _ := out["message"].(string); !strings.Contains(msg, "not usable") {
 				t.Errorf("message = %q", msg)
 			}
-			if entries, _ := os.ReadDir(home); len(entries) != 0 {
-				t.Errorf("the refused import wrote %v", entries)
+			if files := seedFiles(t, home); len(files) != 0 {
+				t.Errorf("the refused import wrote %v", files)
+			}
+			if _, err := os.Stat(filepath.Join(home, "config.json")); !os.IsNotExist(err) {
+				t.Errorf("the refused import wrote config.json (%v)", err)
 			}
 		})
 	}
@@ -134,6 +137,80 @@ func TestWalletImportSavesKey1Words(t *testing.T) {
 	t.Setenv(config.ConfigDirEnv, home)
 	if saved, err := config.LoadWalletSeed(name); err != nil || saved != words {
 		t.Errorf("saved Key 1 = %q, %v; want %q", saved, err, words)
+	}
+}
+
+// Importing a wallet that is on this computer adds nothing. A different API key
+// in the file replaces the stored one only when Botwallet accepts it for this
+// wallet.
+func TestWalletImportOfAWalletThatIsHere(t *testing.T) {
+	words, err := frost.GenerateShareMnemonic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := testAddress("orion").String()
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	home := t.TempDir()
+	t.Setenv(config.ConfigDirEnv, home)
+
+	for _, c := range []struct {
+		name, apiKey string
+		accepts      string // the key the server accepts
+		opens        string // the address it opens
+		wantKey      string // the key stored after the import
+		want         string // in the message
+	}{
+		{"first import", "bw_bot_first", "", "", "bw_bot_first", ""},
+		{"same key", "bw_bot_first", "", "", "bw_bot_first", "not added again"},
+		{"a key that no longer works", "bw_bot_older", "bw_bot_first", address, "bw_bot_first", "set-api-key"},
+		{"a key of another wallet", "bw_bot_other", "bw_bot_other", testAddress("other").String(), "bw_bot_first", "set-api-key"},
+		{"the newer key", "bw_bot_newer", "bw_bot_newer", address, "bw_bot_newer", "replaced by the newer one"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "w.bwlt")
+			writeTestExport(t, file, config.BWLTPayload{Version: config.BWLTPayloadVersion,
+				WalletName: "Orion", Username: "orion-1234", APIKey: c.apiKey, PublicKey: address, Seed: words})
+			var api *fakeAPI
+			api = newFakeAPI(t, func(action string, _ map[string]interface{}) (int, interface{}) {
+				if action == "wallet_import_key" {
+					return apiOK(map[string]interface{}{"encryption_key": key})
+				}
+				if api.authOf(action) != "Bearer "+c.accepts {
+					return apiFail(http.StatusUnauthorized, "API_KEY_REPLACED", "replaced")
+				}
+				return apiOK(map[string]interface{}{"deposit_address": c.opens, "username": "orion-1234"})
+			})
+			run := runCLI(t, home, api.URL, nil, "wallet", "import", file)
+			if run.exitCode != 0 {
+				t.Fatalf("exit %d\n%s", run.exitCode, run.stdout)
+			}
+			out := run.json(t)
+			if msg, _ := out["message"].(string); !strings.Contains(msg, c.want) || (out["already_here"] == true) != (c.want != "") {
+				t.Errorf("result = %v, want a message with %q", out, c.want)
+			}
+			if strings.Contains(run.stdout, c.apiKey) {
+				t.Error("the output shows an API key")
+			}
+			cfg, err := config.LoadConfig()
+			if err != nil || len(cfg.Wallets) != 1 || cfg.Wallets["orion"].APIKey != c.wantKey || len(seedFiles(t, home)) != 1 {
+				t.Errorf("%d wallets, key %q, seed files %v, %v", len(cfg.Wallets), cfg.Wallets["orion"].APIKey, seedFiles(t, home), err)
+			}
+		})
+	}
+}
+
+// An entry without an API key keeps none when Botwallet does not accept the
+// one in the file, and the message doesn't speak of a stored key.
+func TestWalletImportOverAnEntryWithoutAPIKey(t *testing.T) {
+	saved := config.SavedWallet{LocalName: "orion", Existing: &config.WalletEntry{PublicKey: testAddress("orion").String()}}
+	api := newFakeAPI(t, func(string, map[string]interface{}) (int, interface{}) {
+		return apiFail(http.StatusUnauthorized, "API_KEY_REPLACED", "replaced")
+	})
+	t.Setenv("BOTWALLET_API_URL", api.URL)
+	t.Setenv(config.ConfigDirEnv, t.TempDir())
+	note := existingWalletNote(saved, "bw_bot_older")
+	if len(api.called()) != 1 || !strings.Contains(note, "No API key is stored") || !strings.Contains(note, "set-api-key") || strings.Contains(note, "was kept") {
+		t.Errorf("note = %q", note)
 	}
 }
 

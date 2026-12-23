@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	solanago "github.com/gagliardetto/solana-go"
+	"github.com/botwallet-co/agent-cli/solana"
 )
 
 func TestPayConfirmSignsWithTheAPIKeysWallet(t *testing.T) {
@@ -34,8 +34,8 @@ func TestSigningRefusesAnotherWalletsGroupKey(t *testing.T) {
 	for _, c := range signingCommands {
 		t.Run(c.name, func(t *testing.T) {
 			home := t.TempDir()
-			other := addTestWallet(t, home, "other")
 			mine := addTestWallet(t, home, "mine") // default wallet
+			other := addTestWallet(t, home, "other")
 
 			// The server's signing session is for a different wallet's address.
 			message, confirm := serverMessage(mine, payeeAddress)
@@ -59,7 +59,7 @@ func TestSigningRefusesAnotherWalletsGroupKey(t *testing.T) {
 func TestSigningRefusesATransactionOtherThanTheOneShown(t *testing.T) {
 	cases := []struct {
 		name  string
-		payTo solanago.PublicKey
+		payTo solana.PublicKey
 		edit  func(confirm map[string]interface{})
 	}{
 		{name: "pays someone else", payTo: testAddress("someone else")},

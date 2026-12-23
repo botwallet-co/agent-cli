@@ -42,7 +42,7 @@ func newWalletCreateCmd(use, short, long, example string) *cobra.Command {
 	}
 	c.Flags().StringVarP(&walletCreateOpts.name, "name", "n", "", "Name for your wallet (required)")
 	c.Flags().StringVarP(&walletCreateOpts.agentModel, "model", "m", "", "Agent model (e.g., 'gpt-4', 'claude-3')")
-	c.Flags().StringVar(&walletCreateOpts.owner, "owner", "", "Owner's email (wallet appears in their portal)")
+	c.Flags().StringVar(&walletCreateOpts.owner, "owner", "", "Owner's email: only this person can claim the wallet")
 	c.Flags().StringVar(&walletCreateOpts.desc, "desc", "", "Optional: describe this wallet's purpose (helps your human identify it)")
 	c.Flags().StringArrayVar(&walletCreateOpts.meta, "meta", nil, "Optional: key=value metadata (repeatable, e.g. --meta platform=cursor)")
 	return c
@@ -65,14 +65,18 @@ This command:
 Your wallet is secured with 2-of-2 threshold signing:
 - The agent holds one key share (S1) locally
 - The server holds the other key share (S2)
-- Neither party can sign alone — both must cooperate
+- The CLI proves to the server that it holds S1, so neither party can sign alone
 
 The wallet starts "unclaimed" until a human owner claims it via a claim link.
-Use --owner to pledge the wallet to a specific email — they'll see it in their portal.
+Use --owner with your human's email: only that person can then claim it, and
+they see it in their portal.
 
-`+walletNamingHelp, `  botwallet wallet create --name "Assistant's Wallet"
-  botwallet wallet create --name "Research Budget" --owner human@example.com
-  botwallet wallet create --name "x402 APIs Allowance"`)
+If this computer already has a default wallet, that one stays the default: other
+agents here may be using it. Choose the new one with --wallet <name>, with the
+BOTWALLET_WALLET environment variable, or for everyone with 'wallet use <name>'.
+
+`+walletNamingHelp, `  botwallet wallet create --name "Assistant's Wallet" --owner human@example.com
+  botwallet wallet create --name "x402 APIs Allowance" --owner human@example.com`)
 
 var registerCmd = newWalletCreateCmd("register", "Create a new Botwallet (same as 'wallet create')", `Create a new Botwallet for your AI agent.
 
@@ -83,13 +87,13 @@ What happens:
   2. Registers with Botwallet (server holds its own separate key share)
   3. Saves credentials to ~/.botwallet/
 
-The wallet is secured with 2-of-2 threshold signing — neither the agent
-nor the server can sign transactions alone. The wallet starts "unclaimed"
+The wallet is secured with 2-of-2 threshold signing: the CLI proves to
+the server that it holds its key share, so neither the agent nor the server can
+sign transactions alone. The wallet starts "unclaimed"
 until a human owner claims it via a claim link.
 
-`+walletNamingHelp+` Your human will see it when they claim.`, `  botwallet register --name "Assistant's Wallet"
-  botwallet register --name "Research Budget" --owner human@example.com
-  botwallet register --name "x402 APIs Allowance"`)
+`+walletNamingHelp+` Your human will see it when they claim.`, `  botwallet register --name "Assistant's Wallet" --owner human@example.com
+  botwallet register --name "x402 APIs Allowance" --owner human@example.com`)
 
 // walletCreateArgs refuses positional arguments: wallet create takes only
 // flags. An email is pointed to --owner.
@@ -110,11 +114,13 @@ func walletCreateArgs(cmd *cobra.Command, args []string) error {
 // FROST DKG Protocol (2 rounds):
 //
 //	Round 1: CLI calls dkg_init → server generates S2, returns A2 (server's public share)
-//	Round 2: CLI generates S1, computes group key A = A1+A2, calls dkg_complete with A1 and A
-//	Server verifies A == A1+A2, creates the wallet, returns API key
+//	Round 2: CLI generates S1, computes group key A = A1+A2, calls dkg_complete with A1, A
+//	and a proof that it knows S1
+//	Server verifies A == A1+A2 and the proof, creates the wallet, returns API key
 //
 // SECURITY: S1 (bot's key share) is generated locally, saved to disk, and NEVER
-// sent to the server. Only public key shares (A1, A2) and the group key (A) cross the wire.
+// sent to the server. Only public key shares (A1, A2), the group key (A) and the
+// proof cross the wire.
 // The CLI output NEVER displays S1 or any secret material.
 //
 // S1 is written to disk BEFORE dkg_complete, and is never deleted once the
@@ -126,8 +132,8 @@ func runWalletCreate(cmd *cobra.Command, args []string) {
 	if name == "" {
 		exitValidationError("--name is required",
 			"This is your wallet — just pick a name and proceed. No need to ask your human.\n"+
-				"  botwallet register --name \"Assistant's Wallet\"\n"+
-				"  botwallet register --name \"Research Budget\"")
+				"  botwallet register --name \"Assistant's Wallet\" --owner human@example.com\n"+
+				"  botwallet register --name \"Research Budget\" --owner human@example.com")
 		return
 	}
 
@@ -218,6 +224,14 @@ func runWalletCreate(cmd *cobra.Command, args []string) {
 	// Compute the group public key: A = A1 + A2
 	groupKey := frost.ComputeGroupKey(botShare.Public, serverPublicShare)
 
+	// Prove that Key 1 is really held here, for this key setup only
+	shareProof, err := frost.ProveKeyShare(botShare, sessionID, serverPublicShare)
+	if err != nil {
+		exitError("KEY_GENERATION_ERROR", fmt.Sprintf("Failed to prove the key share: %v", err),
+			"This is unexpected. Try again", nil)
+		return
+	}
+
 	// Encode public values for the wire (base64 for API, base58 for Solana address)
 	botPublicShareB64 := base64.StdEncoding.EncodeToString(frost.EncodePoint(botShare.Public))
 	groupKeyBytes := frost.EncodePoint(groupKey)
@@ -236,7 +250,7 @@ func runWalletCreate(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	result, err := client.DKGComplete(sessionID, botPublicShareB64, groupKeyBase58)
+	result, err := client.DKGComplete(sessionID, botPublicShareB64, groupKeyBase58, base64.StdEncoding.EncodeToString(shareProof))
 	if err != nil {
 		if dkgCompleteRefused(err) {
 			// The server created nothing, so this Key 1 belongs to no wallet.
@@ -270,7 +284,7 @@ func runWalletCreate(cmd *cobra.Command, args []string) {
 
 	// Pass info needed by the formatter
 	result["local_name"] = saved.LocalName
-	result["previous_default"] = saved.PreviousDefault
+	result["default_wallet"] = saved.Default
 	result["total_wallets"] = saved.TotalWallets
 	result["deposit_address"] = groupKeyBase58
 
@@ -282,7 +296,8 @@ func runWalletCreate(cmd *cobra.Command, args []string) {
 }
 
 // dkgCompleteRefused reports whether the server clearly refused dkg_complete
-// before creating a wallet (bad input, expired session, group key mismatch).
+// before creating a wallet (bad input, expired session, a group key or proof
+// that doesn't check out).
 // Anything else (timeout, network error, unreadable reply, server error) may
 // have created the wallet, so its Key 1 must be kept.
 func dkgCompleteRefused(err error) bool {
@@ -294,7 +309,10 @@ func dkgCompleteRefused(err error) bool {
 	case "SESSION_EXPIRED", "DKG_VERIFICATION_FAILED":
 		return true
 	case "VALIDATION_ERROR":
-		// "This group key is already registered" means a wallet with this key exists.
+		// A wallet with this key exists. Older servers say so only in the message.
+		if reason, _ := apiErr.Details["reason"].(string); reason == "group_key_already_registered" {
+			return false
+		}
 		return !strings.Contains(strings.ToLower(apiErr.Message), "already registered")
 	}
 	return false

@@ -130,7 +130,8 @@ func TestAmountArgumentsAreCheckedBeforeTheServer(t *testing.T) {
 	home := t.TempDir()
 	addTestWallet(t, home, "main")
 	api := newFakeAPI(t, func(action string, req map[string]interface{}) (int, interface{}) {
-		return apiOK(map[string]interface{}{"transaction_id": "tx", "status": "pending"})
+		return apiOK(map[string]interface{}{"transaction_id": "tx", "status": "pre_approved",
+			"to_address": testAddress("merchant").String(), "amount_usdc": req["amount"], "fee_usdc": 0.01})
 	})
 	addr := testAddress("dest").String()
 

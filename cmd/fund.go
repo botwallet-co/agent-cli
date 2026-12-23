@@ -73,7 +73,7 @@ Always provide a reason so your owner knows why you need the funds!`,
   botwallet fund ask 100.00 --reason "Need to purchase database credits"`,
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
-		client := authedClient()
+		wallet, client := authedWallet()
 
 		amountCents, ok := parseAmountArg(args[0], "50.00")
 		if !ok {
@@ -91,6 +91,7 @@ Always provide a reason so your owner knows why you need the funds!`,
 			return
 		}
 
+		showOwnDepositAddress(wallet, result)
 		output.FormatFundRequest(result)
 	},
 }

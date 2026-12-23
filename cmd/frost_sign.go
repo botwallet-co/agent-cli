@@ -12,8 +12,8 @@
 // to (config.ResolveWallet), and the group key the server signs with is that
 // wallet's deposit address (checkGroupKey). It also decodes the transaction
 // and signs only a USDC payment from this wallet to the recipient and amount
-// the confirm response showed, plus at most the quoted fee (checkMessage,
-// rules in package txcheck).
+// the agent agreed to when it made the request, plus at most the fee it was
+// shown (agreed_transfer.go, checkMessage, rules in package txcheck).
 //
 // How a failure is reported, and what it says about whether anything was
 // sent, is in signing_errors.go.
@@ -25,8 +25,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-
-	solanago "github.com/gagliardetto/solana-go"
 
 	"github.com/botwallet-co/agent-cli/api"
 	"github.com/botwallet-co/agent-cli/config"
@@ -104,7 +102,7 @@ func (s *signingWallet) checkGroupKey(groupKeyBytes []byte) error {
 		return nil
 	}
 	groupAddress := solana.AddressString(groupKeyBytes)
-	local, err := solanago.PublicKeyFromBase58(s.address)
+	local, err := solana.PublicKeyFromBase58(s.address)
 	if err != nil || !bytes.Equal(local[:], groupKeyBytes) {
 		return &walletMismatchError{localName: s.localName, localAddress: s.address, groupAddress: groupAddress}
 	}
@@ -125,7 +123,7 @@ func frostPartialSign(client *api.Client, transactionID string, messageBase64 st
 	// address on file, the check waits for the group key below.
 	checked := false
 	if signer.address != "" {
-		wallet, err := solanago.PublicKeyFromBase58(signer.address)
+		wallet, err := solana.PublicKeyFromBase58(signer.address)
 		if err != nil {
 			return "", "", fmt.Errorf("wallet '%s' has an invalid address in config.json (%s)", signer.localName, signer.address)
 		}
@@ -184,7 +182,7 @@ func frostPartialSign(client *api.Client, transactionID string, messageBase64 st
 		if len(groupKeyBytes) != 32 {
 			return "", "", fmt.Errorf("invalid group key: %d bytes", len(groupKeyBytes))
 		}
-		if err := checkMessage(messageBytes, solanago.PublicKeyFromBytes(groupKeyBytes), intent); err != nil {
+		if err := checkMessage(messageBytes, solana.PublicKey(groupKeyBytes), intent); err != nil {
 			return "", "", err
 		}
 	}

@@ -9,13 +9,14 @@
 //   2. Imported by bin/botwallet as a fallback when binary is missing
 //
 // The archive's SHA-256 is checked against the release's checksums.txt
-// before anything is extracted. A checksums.txt shipped inside the npm
-// package is used when present (npm checks the package's own integrity);
-// otherwise it is downloaded from the same GitHub release.
+// before anything is extracted. The release workflow puts checksums.txt
+// inside the npm package, whose integrity npm checks. Without it (an install
+// from a source checkout) it is downloaded from the same GitHub release.
 // =============================================================================
 
 const https = require('https');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execSync, execFileSync } = require('child_process');
@@ -39,6 +40,12 @@ function getPlatform() {
   const platform = PLATFORM_MAP[process.platform];
   if (!platform) {
     throw new Error(`Unsupported platform: ${process.platform}`);
+  }
+  // macOS 13 is Darwin 22. The program would not start on an older one, and it
+  // would have replaced a version that does.
+  if (platform === 'darwin' && parseInt(os.release(), 10) < 22) {
+    throw new Error('Botwallet CLI needs macOS 13 or later. ' +
+      'The MCP server also runs on older ones: https://docs.botwallet.co/reference/mcp/');
   }
   return platform;
 }
@@ -72,7 +79,9 @@ function nativeBinaryPath(binDir) {
   return path.join(binDir, process.platform === 'win32' ? 'botwallet.exe' : 'botwallet-native');
 }
 
-function downloadFile(url, dest) {
+const MAX_REDIRECTS = 5;
+
+function downloadFile(url, dest, redirects = 0) {
   return new Promise((resolve, reject) => {
     const file = fs.createWriteStream(dest);
     file.on('error', (err) => {
@@ -84,7 +93,12 @@ function downloadFile(url, dest) {
       if (response.statusCode === 302 || response.statusCode === 301) {
         file.close();
         fs.unlinkSync(dest);
-        return downloadFile(response.headers.location, dest).then(resolve).catch(reject);
+        response.resume();
+        if (redirects >= MAX_REDIRECTS) {
+          reject(new Error('Failed to download: too many redirects'));
+          return;
+        }
+        return downloadFile(new URL(response.headers.location, url).href, dest, redirects + 1).then(resolve).catch(reject);
       }
 
       if (response.statusCode !== 200) {
@@ -171,6 +185,7 @@ function extractArchive(archivePath, destDir) {
 // `options.log` controls output destination (default: console.log = stdout).
 async function downloadBinary(binDir, options = {}) {
   const log = options.log || console.log.bind(console);
+  const platform = getPlatform();
 
   fs.mkdirSync(binDir, { recursive: true });
   // A folder per run, so first runs started at the same time (agents often run
@@ -180,7 +195,6 @@ async function downloadBinary(binDir, options = {}) {
   const archiveName = getArchiveName();
   const archiveUrl = `${GITHUB_RELEASE_URL}/${archiveName}`;
   const archivePath = path.join(tmpDir, archiveName);
-  const platform = getPlatform();
   const destBinary = nativeBinaryPath(binDir);
 
   try {

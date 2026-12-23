@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	solanago "github.com/gagliardetto/solana-go"
+	"github.com/botwallet-co/agent-cli/solana"
 )
 
 // message is a decoded legacy Solana message.
@@ -12,7 +12,7 @@ type message struct {
 	numRequiredSignatures uint8
 	numReadonlySigned     uint8
 	numReadonlyUnsigned   uint8
-	accountKeys           []solanago.PublicKey
+	accountKeys           []solana.PublicKey
 	instructions          []instruction
 }
 
@@ -24,12 +24,12 @@ type instruction struct {
 }
 
 // program returns the instruction's program ID.
-func (m *message) program(ix instruction) solanago.PublicKey {
+func (m *message) program(ix instruction) solana.PublicKey {
 	return m.accountKeys[ix.programIndex]
 }
 
 // account returns the key of the instruction's i-th account.
-func (m *message) account(ix instruction, i int) solanago.PublicKey {
+func (m *message) account(ix instruction, i int) solana.PublicKey {
 	return m.accountKeys[ix.accounts[i]]
 }
 
@@ -58,13 +58,13 @@ func parseMessage(b []byte) (*message, error) {
 	if err != nil {
 		return nil, err
 	}
-	seen := make(map[solanago.PublicKey]bool, numKeys)
+	seen := make(map[solana.PublicKey]bool, numKeys)
 	for i := 0; i < numKeys; i++ {
 		raw, err := r.bytes(32)
 		if err != nil {
 			return nil, err
 		}
-		key := solanago.PublicKeyFromBytes(raw)
+		key := solana.PublicKey(raw)
 		if seen[key] {
 			return nil, fmt.Errorf("account %s is listed twice", key)
 		}

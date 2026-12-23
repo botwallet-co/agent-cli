@@ -164,11 +164,11 @@ func goldenCases() []goldenCase {
 		{"register/second_wallet", jsonAndHuman, func() {
 			FormatRegisterSuccess(m{"username": "orion-1234", "wallet_id": "w-1", "deposit_address": goldenAddress,
 				"claim_url": "https://app.botwallet.co/claim/abc", "claim_code": "ABC123", "pledged_to": "human@example.com",
-				"claim_expires_at": "2026-10-03T11:30:00Z", "previous_default": "old-bot", "total_wallets": 2, "local_name": "orion"})
+				"claim_expires_at": "2026-10-03T11:30:00Z", "default_wallet": "old-bot", "total_wallets": 2, "local_name": "orion"})
 		}},
 		{"register/first_wallet", jsonAndHuman, func() {
 			FormatRegisterSuccess(m{"username": "orion-1234", "wallet_id": "w-1", "deposit_address": goldenAddress,
-				"claim_url": "https://app.botwallet.co/claim/abc", "claim_code": "ABC123", "previous_default": "", "total_wallets": 1})
+				"claim_url": "https://app.botwallet.co/claim/abc", "claim_code": "ABC123", "default_wallet": "orion", "total_wallets": 1, "local_name": "orion"})
 		}},
 		{"balance/full", jsonAndHuman, func() {
 			FormatBalance(m{"balance": 42.5, "balance_usdc": 42.5, "budget": 25.0, "budget_period": "weekly",
@@ -206,10 +206,19 @@ func goldenCases() []goldenCase {
 			})
 		}},
 		{"wallet_use/switched", jsonAndHuman, func() {
-			FormatWalletUse("research", "R&D <budget>", "research-1", goldenAddress, false)
+			FormatWalletUse("research", "R&D <budget>", "research-1", goldenAddress, false, "")
 		}},
 		{"wallet_use/already_default", jsonAndHuman, func() {
-			FormatWalletUse("main", "main", "", "", true)
+			FormatWalletUse("main", "main", "", "", true, "")
+		}},
+		{"wallet_use/env_names_another", jsonAndHuman, func() {
+			FormatWalletUse("main", "main", "orion-1234", goldenAddress, false, "BOTWALLET_WALLET is set to 'other'.")
+		}},
+		{"api_key_set/saved", jsonAndHuman, func() {
+			FormatAPIKeySet("main", "orion-1234", "/home/bot/.botwallet/config.json", true, "")
+		}},
+		{"api_key_set/unchanged", jsonAndHuman, func() {
+			FormatAPIKeySet("main", "orion-1234", "/home/bot/.botwallet/config.json", false, "BOTWALLET_API_KEY is set to another key.")
 		}},
 		{"backup_started", jsonAndHuman, func() {
 			FormatBackupStarted("ab2c", "5 minutes", 300)
@@ -221,10 +230,10 @@ func goldenCases() []goldenCase {
 			FormatWalletExported("main", "/home/orion/main.bwlt", goldenTxID, "main.bwlt")
 		}},
 		{"wallet_imported/first", jsonAndHuman, func() {
-			FormatWalletImported("main", "orion-1234", goldenAddress, "", 1)
+			FormatWalletImported("main", "orion-1234", goldenAddress, "main", 1, "")
 		}},
 		{"wallet_imported/second", jsonAndHuman, func() {
-			FormatWalletImported("main-2", "orion-1234", goldenAddress, "main", 2)
+			FormatWalletImported("main-2", "orion-1234", goldenAddress, "main", 2, "")
 		}},
 		{"ping", jsonAndHuman, func() {
 			FormatPing(m{"version": "1.2.3", "timestamp": "2026-10-01T12:00:00Z"})
@@ -290,7 +299,15 @@ func goldenCases() []goldenCase {
 			}
 		}},
 		{"lookup/found", jsonAndHuman, func() {
-			FormatLookup(m{"found": true, "username": "shop", "name": "The Shop", "type": "merchant"})
+			FormatLookup(m{"found": true, "username": "data-bot", "name": "Data Bot", "type": "bot"})
+		}},
+		{"lookup/merchant", jsonAndHuman, func() {
+			FormatLookup(m{"found": true, "username": "shop", "name": "The Shop", "type": "merchant", "can_receive_payments": false,
+				"note": "This merchant account can't receive payments yet. Nothing was sent. Ask them for a payment link or the username of their Botwallet wallet."})
+		}},
+		{"lookup/not_payable_without_note", humanOnly, func() {
+			FormatLookup(m{"found": true, "username": "shop", "type": "merchant"})
+			FormatLookup(m{"found": true, "username": "closed-bot", "type": "bot", "can_receive_payments": false})
 		}},
 		{"lookup/not_found", humanOnly, func() {
 			FormatLookup(m{"found": false, "username": "nobody", "suggestion": "Did you mean @somebody?"})
@@ -443,12 +460,14 @@ func goldenCases() []goldenCase {
 			FormatX402Fetch(m{"status": "pending", "fetch_id": "f-4"})
 		}},
 		{"x402_paid_error", jsonAndHuman, func() {
-			FormatX402PaidError(m{"success": false, "fetch_id": "f-1", "url": "https://api.example.com/data",
-				"response_status": 500, "error": "API returned 500 after payment", "response_body": "upstream down"}, "upstream down", "")
+			FormatX402PaidError("The API answered HTTP 500 after the signed payment was sent to it", "Do not fetch again.",
+				m{"success": false, "fetch_id": "f-1", "url": "https://api.example.com/data",
+					"response_status": 500, "response_body": "upstream down"}, "upstream down", "")
 		}},
 		{"x402_paid_error/redirect", humanOnly, func() {
-			FormatX402PaidError(m{"success": false, "fetch_id": "f-1", "url": "https://api.example.com/data",
-				"response_status": 302, "error": "API returned 302 after payment"}, "", "https://other.example.com/data")
+			FormatX402PaidError("The API answered HTTP 302 after the signed payment was sent to it", "Do not fetch again.",
+				m{"success": false, "fetch_id": "f-1", "url": "https://api.example.com/data",
+					"response_status": 302}, "", "https://other.example.com/data")
 		}},
 		{"x402_fetch_confirm/text", jsonAndHuman, func() {
 			FormatX402FetchConfirm(m{"success": true, "fetch_id": "f-1", "url": "https://api.example.com/data",

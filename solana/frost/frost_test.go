@@ -19,16 +19,10 @@ func TestFullDKGAndSign(t *testing.T) {
 	// =========================================================================
 
 	// Bot generates S1 (in production, this runs on the bot's machine)
-	botShare, err := GenerateKeyShare()
-	if err != nil {
-		t.Fatalf("Bot GenerateKeyShare failed: %v", err)
-	}
+	botShare := newShare(t)
 
 	// Server generates S2 (in production, this runs on the server)
-	serverShare, err := GenerateKeyShare()
-	if err != nil {
-		t.Fatalf("Server GenerateKeyShare failed: %v", err)
-	}
+	serverShare := newShare(t)
 
 	// Both compute the same group public key: A = A1 + A2
 	groupKeyBot := ComputeGroupKey(botShare.Public, serverShare.Public)
@@ -188,10 +182,7 @@ func TestMnemonicDKGAndSign(t *testing.T) {
 	}
 
 	// Server generates its share (in production, server uses its own code)
-	serverShare, err := GenerateKeyShare()
-	if err != nil {
-		t.Fatalf("Server key share generation failed: %v", err)
-	}
+	serverShare := newShare(t)
 
 	// Compute group key
 	groupKey := ComputeGroupKey(botShare.Public, serverShare.Public)
@@ -230,10 +221,7 @@ func TestMnemonicDKGAndSign(t *testing.T) {
 
 // TestPointEncoding verifies point serialization round-trip.
 func TestPointEncoding(t *testing.T) {
-	share, err := GenerateKeyShare()
-	if err != nil {
-		t.Fatalf("GenerateKeyShare failed: %v", err)
-	}
+	share := newShare(t)
 
 	encoded := EncodePoint(share.Public)
 	if len(encoded) != 32 {
@@ -252,10 +240,7 @@ func TestPointEncoding(t *testing.T) {
 
 // TestScalarEncoding verifies scalar serialization round-trip.
 func TestScalarEncoding(t *testing.T) {
-	share, err := GenerateKeyShare()
-	if err != nil {
-		t.Fatalf("GenerateKeyShare failed: %v", err)
-	}
+	share := newShare(t)
 
 	encoded := EncodeScalar(share.Secret)
 	if len(encoded) != 32 {
@@ -288,8 +273,8 @@ func TestNonceUniqueness(t *testing.T) {
 // TestMultipleSignatures signs different messages and verifies each,
 // ensuring the protocol works correctly across multiple rounds.
 func TestMultipleSignatures(t *testing.T) {
-	botShare, _ := GenerateKeyShare()
-	serverShare, _ := GenerateKeyShare()
+	botShare := newShare(t)
+	serverShare := newShare(t)
 	groupKey := ComputeGroupKey(botShare.Public, serverShare.Public)
 
 	messages := []string{
@@ -349,8 +334,8 @@ func splitWords(s string) []string {
 
 // BenchmarkPartialSign measures signing performance.
 func BenchmarkPartialSign(b *testing.B) {
-	botShare, _ := GenerateKeyShare()
-	serverShare, _ := GenerateKeyShare()
+	botShare := newShare(b)
+	serverShare := newShare(b)
 	groupKey := ComputeGroupKey(botShare.Public, serverShare.Public)
 	message := []byte("benchmark transaction")
 
@@ -369,8 +354,8 @@ func BenchmarkFullFlow(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		botShare, _ := GenerateKeyShare()
-		serverShare, _ := GenerateKeyShare()
+		botShare := newShare(b)
+		serverShare := newShare(b)
 		groupKey := ComputeGroupKey(botShare.Public, serverShare.Public)
 
 		botNonce, _ := GenerateNonce()

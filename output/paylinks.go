@@ -98,7 +98,7 @@ func FormatSendPaylinkInvitation(requestID string, data map[string]interface{}) 
 // FormatPaylink formats one paylink (paylink get).
 func FormatPaylink(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrusted(data, "paid_by"))
 		return
 	}
 

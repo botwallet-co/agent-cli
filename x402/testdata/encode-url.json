@@ -1,0 +1,28 @@
+{
+  "$comment": "The URL that x402 fetch requests, prepares and records for the one it is given (EncodeURL in packages/cli-go/x402, encodeUrl in packages/mcp/src/x402). Edit packages/cli-go/x402/testdata/encode-url.json by hand; the MCP server's tests use a copy.",
+  "cases": [
+    { "name": "a space in the query", "url": "https://api.example.com/search?q=new york", "want": "https://api.example.com/search?q=new%20york" },
+    { "name": "a letter outside ASCII in the query", "url": "https://api.example.com/weather?city=Zürich", "want": "https://api.example.com/weather?city=Z%C3%BCrich" },
+    { "name": "the path", "url": "https://api.example.com/Zürich now/東京", "want": "https://api.example.com/Z%C3%BCrich%20now/%E6%9D%B1%E4%BA%AC" },
+    { "name": "a character of four bytes", "url": "https://api.example.com/find?q=😀", "want": "https://api.example.com/find?q=%F0%9F%98%80" },
+    { "name": "a plain URL", "url": "https://api.example.com:8443/data?a=1&b=<2>|~!\"'", "want": "https://api.example.com:8443/data?a=1&b=<2>|~!\"'" },
+    { "name": "encoded already", "url": "https://api.example.com/search?q=new%20york&city=z%c3%bcrich", "want": "https://api.example.com/search?q=new%20york&city=z%c3%bcrich" },
+    { "name": "encoded in part", "url": "https://api.example.com/search?q=new%20york city", "want": "https://api.example.com/search?q=new%20york%20city" },
+    { "name": "a % that encodes nothing", "url": "https://api.example.com/search?q=100% ü", "want": "https://api.example.com/search?q=100%%20%C3%BC" },
+    { "name": "control characters", "url": "https://api.example.com/search?q=a\tb\u007fc", "want": "https://api.example.com/search?q=a%09b%7Fc" },
+    { "name": "no path", "url": "https://api.example.com", "want": "https://api.example.com" },
+    { "name": "a query and no path", "url": "https://api.example.com?city=Zürich", "want": "https://api.example.com?city=Z%C3%BCrich" },
+    { "name": "a fragment", "url": "https://api.example.com/docs#près de", "want": "https://api.example.com/docs#pr%C3%A8s%20de" },
+    { "name": "a fragment and no path", "url": "https://api.example.com#é", "want": "https://api.example.com#%C3%A9" },
+    { "name": "a host outside ASCII stays as typed", "url": "https://zürich.example.com/é", "want": "https://zürich.example.com/%C3%A9" },
+    { "name": "a host outside ASCII and no path", "url": "https://zürich.example.com", "want": "https://zürich.example.com" },
+    { "name": "not a full URL", "url": "api.example.com/é", "want": "api.example.com/é" },
+    { "name": "a line break at the end", "url": "https://api.example.com/search?q=1\n", "want": "https://api.example.com/search?q=1" },
+    { "name": "a Windows line break at the end", "url": "https://api.example.com/search?q=1\r\n", "want": "https://api.example.com/search?q=1" },
+    { "name": "a space at the end", "url": "https://api.example.com/search?q=new york ", "want": "https://api.example.com/search?q=new%20york" },
+    { "name": "a space and a tab at the start", "url": " \thttps://api.example.com/search?q=1", "want": "https://api.example.com/search?q=1" },
+    { "name": "no path and a line break at the end", "url": "https://api.example.com\n", "want": "https://api.example.com" },
+    { "name": "a no-break space at the end is part of the URL", "url": "https://api.example.com/search?q=1\u00a0", "want": "https://api.example.com/search?q=1%C2%A0" },
+    { "name": "nothing", "url": "", "want": "" }
+  ]
+}

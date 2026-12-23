@@ -8,7 +8,8 @@
 // DKG:
 //  1. Server generates s2, sends A2 = s2*G
 //  2. CLI generates s1, computes A1 = s1*G, group key A = A1+A2
-//  3. CLI sends A1; server verifies A = A1+A2; saves s1 locally
+//  3. CLI saves s1 locally, then sends A1, A and a proof that it knows s1
+//     (keyproof.go); server checks A = A1+A2 and the proof
 //
 // Signing:
 //  1. Exchange nonce commitments R1, R2
@@ -31,41 +32,6 @@ import (
 // domainSeparator prevents cross-protocol attacks when deriving scalars.
 // Changing this would produce different key shares from the same entropy.
 const domainSeparator = "botwallet/frost/v1/key-share"
-
-// GenerateKeyShare creates a new random key share.
-//
-// SECURITY: The returned KeyShare.Secret is the most sensitive value in
-// the entire system. It must be:
-//   - Saved to local disk immediately (via encoding.go → mnemonic → seed file)
-//   - NEVER serialized into API requests
-//   - NEVER printed to stdout/stderr
-//   - NEVER logged
-//
-// The returned KeyShare.Public (= Secret * G) is safe to send to the server.
-func GenerateKeyShare() (*KeyShare, error) {
-	// Generate 64 bytes of cryptographic randomness.
-	// We use 64 bytes (not 32) because SetUniformBytes requires exactly 64
-	// bytes and reduces mod l to produce a uniformly random scalar.
-	// This avoids modular bias that would occur with 32-byte reduction.
-	randomBytes := make([]byte, 64)
-	if _, err := rand.Read(randomBytes); err != nil {
-		return nil, fmt.Errorf("frost: failed to generate randomness: %w", err)
-	}
-
-	// Create scalar from random bytes (uniform reduction mod l).
-	secret, err := new(edwards25519.Scalar).SetUniformBytes(randomBytes)
-	if err != nil {
-		return nil, fmt.Errorf("frost: failed to create scalar: %w", err)
-	}
-
-	// Compute public key share: Public = Secret * G (base point multiplication).
-	public := new(edwards25519.Point).ScalarBaseMult(secret)
-
-	return &KeyShare{
-		Secret: secret,
-		Public: public,
-	}, nil
-}
 
 // ComputeGroupKey computes the combined FROST group public key from two
 // public key shares: A = A1 + A2.

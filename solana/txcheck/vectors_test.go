@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	solanago "github.com/gagliardetto/solana-go"
-
 	"github.com/botwallet-co/agent-cli/solana"
 	"github.com/botwallet-co/agent-cli/solana/txcheck/txchecktest"
 )
@@ -270,7 +268,7 @@ func vectors() []vector {
 			m.Instructions[1].Accounts[1] = 1
 		}), refused: "own address as a token account"},
 		{name: "System program transfer", message: tampered(nil, func(m *txchecktest.Message) {
-			system := m.Index(solanago.SystemProgramID)
+			system := m.Index(solana.SystemProgramID)
 			m.Header[2]++
 			m.Instructions = append(m.Instructions, txchecktest.Instruction{Program: system, Accounts: []uint8{1, 0}, Data: []byte{2, 0, 0, 0, 0, 0xca, 0x9a, 0x3b, 0, 0, 0, 0}})
 		}), refused: "calls program 11111111111111111111111111111111"},
@@ -283,15 +281,15 @@ func vectors() []vector {
 			m.Keys[m.Instructions[0].Program] = token2022
 		}), refused: "calls program " + token2022.String()},
 		{name: "compute unit limit", message: tampered(nil, func(m *txchecktest.Message) {
-			budget := m.Index(solanago.ComputeBudget)
+			budget := m.Index(computeBudget)
 			m.Header[2]++
 			m.Instructions = append([]txchecktest.Instruction{{Program: budget, Data: []byte{2, 0x40, 0x0d, 0x03, 0x00}}}, m.Instructions...)
-		}), refused: "calls program " + solanago.ComputeBudget.String()},
+		}), refused: "calls program " + computeBudget.String()},
 		{name: "compute unit price", message: tampered(nil, func(m *txchecktest.Message) {
-			budget := m.Index(solanago.ComputeBudget)
+			budget := m.Index(computeBudget)
 			m.Header[2]++
 			m.Instructions = append([]txchecktest.Instruction{{Program: budget, Data: []byte{3, 1, 0, 0, 0, 0, 0, 0, 0}}}, m.Instructions...)
-		}), refused: "calls program " + solanago.ComputeBudget.String()},
+		}), refused: "calls program " + computeBudget.String()},
 
 		// Token account creations.
 		{name: "creation paid by the wallet", message: tampered(func(p *txchecktest.Payment) {
@@ -461,7 +459,7 @@ type jsonVector struct {
 }
 
 // cluster is the network name the API reports for a USDC mint.
-func cluster(m solanago.PublicKey) string {
+func cluster(m solana.PublicKey) string {
 	switch m.String() {
 	case solana.USDCMintMainnet:
 		return solana.ClusterMainnet
@@ -560,9 +558,9 @@ func TestVectors(t *testing.T) {
 			t.Fatalf("%s: network %q", v.Name, v.Network)
 		}
 		_, err = Verify(message, Expectation{
-			Wallet:    solanago.MustPublicKeyFromBase58(v.Wallet),
-			Mint:      solanago.MustPublicKeyFromBase58(mintAddress),
-			Recipient: solanago.MustPublicKeyFromBase58(v.Recipient),
+			Wallet:    solana.MustPublicKeyFromBase58(v.Wallet),
+			Mint:      solana.MustPublicKeyFromBase58(mintAddress),
+			Recipient: solana.MustPublicKeyFromBase58(v.Recipient),
 			MinAmount: v.MinAmount,
 			MaxAmount: v.MaxAmount,
 			MaxFee:    v.MaxFee,
@@ -609,9 +607,9 @@ func TestServerTransactions(t *testing.T) {
 			t.Fatalf("%s: network %q, sign %v", v.Name, v.Network, v.Sign)
 		}
 		if _, err := Verify(message, Expectation{
-			Wallet:    solanago.MustPublicKeyFromBase58(v.Wallet),
-			Mint:      solanago.MustPublicKeyFromBase58(mintAddress),
-			Recipient: solanago.MustPublicKeyFromBase58(v.Recipient),
+			Wallet:    solana.MustPublicKeyFromBase58(v.Wallet),
+			Mint:      solana.MustPublicKeyFromBase58(mintAddress),
+			Recipient: solana.MustPublicKeyFromBase58(v.Recipient),
 			MinAmount: v.MinAmount,
 			MaxAmount: v.MaxAmount,
 			MaxFee:    v.MaxFee,

@@ -94,18 +94,13 @@ func solanaCluster(network string) string {
 	return ""
 }
 
-// NormalizeSolanaNetwork converts a network Botwallet pays on (see
-// IsPayableOption) to the name the server takes: "solana" for mainnet
-// (also as a CAIP-2 id), "solana-devnet" for devnet. Any other network is
-// returned unchanged.
-func NormalizeSolanaNetwork(network string) string {
-	switch solanaCluster(network) {
-	case clusterMainnet:
-		return "solana"
-	case clusterDevnet:
+// NetworkName is the x402 name of a Solana cluster ("mainnet-beta",
+// "devnet"), for a payment whose offer is not at hand.
+func NetworkName(cluster string) string {
+	if cluster == solana.ClusterDevnet {
 		return "solana-devnet"
 	}
-	return network
+	return "solana"
 }
 
 // FilterSolanaCompatible returns only resources that have at least one
@@ -172,10 +167,8 @@ func ResourceDescription(item *DiscoveredResource) string {
 // (USDC on Solana), else of the first option. Returns empty string if no
 // price available.
 func ResourceBestPrice(item *DiscoveredResource) (price string, network string) {
-	for i := range item.Accepts {
-		if opt := &item.Accepts[i]; IsPayableOption(opt) {
-			return opt.GetAmount(), opt.Network
-		}
+	if opt := FindSolanaOption(&PaymentRequired{Accepts: item.Accepts, Version: item.X402Version}, ""); opt != nil {
+		return opt.GetAmount(), opt.Network
 	}
 	if len(item.Accepts) > 0 {
 		return item.Accepts[0].GetAmount(), item.Accepts[0].Network
@@ -206,10 +199,5 @@ func RawAmountToUSDC(raw string) float64 {
 // HasSolanaOption returns true if the resource accepts a payment Botwallet
 // can make: USDC on Solana (IsPayableOption).
 func HasSolanaOption(item *DiscoveredResource) bool {
-	for i := range item.Accepts {
-		if IsPayableOption(&item.Accepts[i]) {
-			return true
-		}
-	}
-	return false
+	return FindSolanaOption(&PaymentRequired{Accepts: item.Accepts, Version: item.X402Version}, "") != nil
 }

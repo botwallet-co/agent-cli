@@ -46,10 +46,13 @@ type catalogResponse struct {
 	} `json:"error,omitempty"`
 }
 
-// X402Catalog lists Botwallet's curated catalog of verified x402 APIs,
+// X402Catalog lists Botwallet's curated catalog of paid x402 APIs,
 // filtered by query if it is not "". The catalog is public: no API key is
 // sent.
 func (c *Client) X402Catalog(query string) ([]X402CatalogEntry, error) {
+	if c.baseURLErr != nil {
+		return nil, c.baseURLErr
+	}
 	endpoint := c.BaseURL + "/public?action=x402_catalog"
 	if query != "" {
 		endpoint += "&query=" + url.QueryEscape(query)

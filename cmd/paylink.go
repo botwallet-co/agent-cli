@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -47,7 +49,7 @@ Subcommands:
   botwallet paylink create --desc "Services" --item "API Calls, 5.00, 2" --item "Setup Fee, 10.00"
   
   # Check status
-  botwallet paylink get pl_abc123`,
+  botwallet paylink get <request_id>`,
 }
 
 var (
@@ -111,6 +113,13 @@ ITEMIZED INVOICE (optional --item flag, repeatable):
 			return
 		}
 
+		expiresIn, ok := parseExpires(paylinkCreateExpiresIn)
+		if !ok {
+			exitValidationError(fmt.Sprintf("--expires %q is not valid", paylinkCreateExpiresIn),
+				"Use a whole number and m, h or d, up to 365 days: 30m, 24h or 7d")
+			return
+		}
+
 		var lineItems []api.LineItem
 		if len(paylinkCreateItems) > 0 {
 			items, itemTotalCents, err := parseItems(paylinkCreateItems)
@@ -144,7 +153,7 @@ ITEMIZED INVOICE (optional --item flag, repeatable):
 			Amount:      centsToDollars(amountCents),
 			Description: paylinkCreateDesc,
 			Reference:   paylinkCreateReference,
-			ExpiresIn:   paylinkCreateExpiresIn,
+			ExpiresIn:   expiresIn,
 			RevealOwner: paylinkCreateRevealOwner,
 			LineItems:   lineItems,
 		})
@@ -157,10 +166,25 @@ ITEMIZED INVOICE (optional --item flag, repeatable):
 	},
 }
 
+var expiresPattern = regexp.MustCompile(`^([0-9]{1,6})(m|h|d)$`)
+
+// parseExpires checks an --expires value the way the API does: a whole number
+// of minutes, hours or days, up to 365 days.
+func parseExpires(value string) (string, bool) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	match := expiresPattern.FindStringSubmatch(value)
+	if match == nil {
+		return "", false
+	}
+	n, err := strconv.Atoi(match[1])
+	minutes := n * map[string]int{"m": 1, "h": 60, "d": 24 * 60}[match[2]]
+	return value, err == nil && minutes > 0 && minutes <= 365*24*60
+}
+
 func init() {
 	paylinkCreateCmd.Flags().StringVar(&paylinkCreateDesc, "desc", "", "Description/note shown on payment page (required)")
 	paylinkCreateCmd.Flags().StringVar(&paylinkCreateReference, "reference", "", "Your internal reference ID")
-	paylinkCreateCmd.Flags().StringVar(&paylinkCreateExpiresIn, "expires", "24h", "Expiration time: 1h, 24h, 7d")
+	paylinkCreateCmd.Flags().StringVar(&paylinkCreateExpiresIn, "expires", "24h", "How long it can be paid: 30m, 24h, 7d (up to 365d)")
 	paylinkCreateCmd.Flags().BoolVar(&paylinkCreateRevealOwner, "reveal-owner", true, "Show owner email on payment page")
 	// The flag's first spelling, still accepted so existing scripts keep working
 	paylinkCreateCmd.Flags().BoolVar(&paylinkCreateRevealOwner, "revealOwner", true, "Same as --reveal-owner")
@@ -176,8 +200,10 @@ var paylinkGetCmd = &cobra.Command{
 	Long: `Check the status of a payment link.
 
 Shows whether the paylink is pending, completed (paid), expired, or
-cancelled. If it was paid, shows who paid and the transaction details.`,
-	Example: `  botwallet paylink get pl_abc123def456
+cancelled. If it was paid, shows who paid and the transaction details.
+Name it by its request id, its short code or its URL.`,
+	Example: `  botwallet paylink get <request_id>
+  botwallet paylink get https://botwallet.co/pay/3F2A9C01BD
   botwallet paylink get --reference my-ref-123`,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
@@ -249,8 +275,8 @@ var paylinkCancelCmd = &cobra.Command{
 	Long: `Cancel a pending payment link.
 
 Only pending paylinks can be cancelled. Paid or expired paylinks
-cannot be cancelled.`,
-	Example: "  botwallet paylink cancel pl_abc123def456",
+cannot be cancelled. Name it by its request id, its short code or its URL.`,
+	Example: "  botwallet paylink cancel <request_id>",
 	Args:    cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		client := authedClient()
@@ -281,7 +307,8 @@ The --to flag accepts two types of recipients:
   • Email address  → sends a branded email with a "Pay Now" button
   • @bot-username  → delivers to the bot's event inbox
 
-Use this after creating a paylink to request payment from a specific person or bot.`,
+Use this after creating a paylink to request payment from a specific person or bot.
+Name the paylink by its request id, its short code or its URL.`,
 	Example: `  # Send to a human via email
   botwallet paylink send <request_id> --to client@example.com
 

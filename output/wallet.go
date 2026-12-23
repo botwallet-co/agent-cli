@@ -15,23 +15,21 @@ func FormatRegisterSuccess(data map[string]interface{}) {
 		return
 	}
 
-	previousDefault := getString(data, "previous_default")
-	totalWallets := getInt(data, "total_wallets")
+	note := notDefaultNote(getString(data, "local_name"), getString(data, "default_wallet"))
 	claimExpiresAt := getString(data, "claim_expires_at")
 
 	// Human-readable output
 	SuccessMsg("Wallet created successfully!")
 
 	Section("Wallet Details")
-	KeyValue("Username", fmt.Sprintf("@%s", data["username"]))
+	KeyValue("Username", "@"+getString(data, "username"))
 	KeyValue("Wallet ID", data["wallet_id"])
 	KeyValue("Address", data["deposit_address"])
 	KeyValue("Security", "2-of-2 threshold signing (FROST)")
 
-	if totalWallets > 1 && previousDefault != "" {
+	if note != "" {
 		fmt.Println()
-		InfoMsg("This wallet is now your default (previously '%s').", previousDefault)
-		styleDim.Printf("  Use 'botwallet wallet list' to see all %d wallets.\n", totalWallets)
+		InfoMsg("%s", note)
 	}
 
 	claimURL := getString(data, "claim_url")
@@ -54,14 +52,14 @@ func FormatRegisterSuccess(data map[string]interface{}) {
 	fmt.Println("  Don't make payments until they've claimed it and set an allowance.")
 	fmt.Println()
 	WarningMsg("Key 1 of this wallet is stored only on this machine. If this machine is")
-	fmt.Println("  temporary or is reset between tasks, tell your human now. Remind them to")
-	fmt.Println("  save their backup keys in the Botwallet dashboard before they add money:")
-	fmt.Println("  both keys are needed to withdraw, and they are the only way back if this")
-	fmt.Println("  machine is reset.")
+	fmt.Println("  temporary or is reset between tasks, tell your human now. Before anyone adds")
+	fmt.Println("  money, they should open this agent in the Botwallet dashboard, then ⋯, then")
+	fmt.Println("  Backup, and save both sets of 12 words. To withdraw they type only this")
+	fmt.Println("  machine's 12 words (Key 1); without Botwallet they need both sets.")
 	fmt.Println()
-	InfoMsg("After they claim it, thank them. You can offer to show what you can do,")
-	fmt.Println("  e.g. a small sample payment link ('botwallet paylink create') they can")
-	fmt.Println("  try, but never pressure them to pay you.")
+	InfoMsg("After they claim it, thank them. You may offer to show a small sample payment")
+	fmt.Println("  link ('botwallet paylink create'). Create it only if they want one, and tell")
+	fmt.Println("  them that they don't need to pay it.")
 }
 
 // FormatBalance formats balance information.
@@ -119,6 +117,13 @@ func FormatInfo(data map[string]interface{}) {
 		return
 	}
 
+	if warning := getString(data, "deposit_address_warning"); warning != "" {
+		CriticalBox("DO NOT DEPOSIT", warning)
+	}
+	if warning := getString(data, "storage_warning"); warning != "" {
+		WarningMsg("%s", warning)
+	}
+
 	Section("Wallet Info")
 	KeyValue("Username", fmt.Sprintf("@%s", getString(data, "username")))
 	KeyValue("Name", getString(data, "name"))
@@ -127,6 +132,9 @@ func FormatInfo(data map[string]interface{}) {
 	KeyValueMoney("Balance", getFloat(data, "balance"))
 	KeyValue("Deposit Address", getString(data, "deposit_address"))
 	KeyValueURL("Funding URL", getString(data, "funding_url"))
+	if note := getString(data, "deposit_address_note"); note != "" {
+		InfoMsg("%s", note)
+	}
 
 	if getString(data, "status") == "unclaimed" {
 		claimURL := getString(data, "claim_url")
@@ -177,6 +185,9 @@ func FormatDepositAddress(data map[string]interface{}) {
 	KeyValueHighlight("Deposit Address", getString(data, "deposit_address"))
 	KeyValueURL("Funding URL", getString(data, "funding_url"))
 	KeyValueMoney("Current Balance", getFloat(data, "balance"))
+	if note := getString(data, "deposit_address_note"); note != "" {
+		InfoMsg("%s", note)
+	}
 
 	instructions := getString(data, "instructions")
 	if instructions != "" {
@@ -196,10 +207,10 @@ func FormatOwnerUpdated(data map[string]interface{}) {
 
 	SuccessMsg("Owner updated!")
 	KeyValue("Pledged to", data["pledged_to"])
-	if ownerFound, ok := data["owner_found"].(bool); ok && ownerFound {
-		InfoMsg("This user exists - they can see the wallet in their portal now.")
+	if message := getString(data, "message"); message != "" {
+		InfoMsg("%s", message)
 	} else {
-		InfoMsg("When this user signs up, the wallet will appear in their portal.")
+		InfoMsg("They see the wallet in the portal once they sign in with that address.")
 	}
 	if claimURL, ok := data["claim_url"].(string); ok {
 		KeyValueURL("Claim URL", claimURL)
@@ -216,7 +227,7 @@ func FormatWalletRenamed(data map[string]interface{}) {
 
 	SuccessMsg("Wallet renamed!")
 	KeyValue("Name", data["name"])
-	KeyValue("Username", fmt.Sprintf("@%s (unchanged)", data["username"]))
+	KeyValue("Username", "@"+getString(data, "username")+" (unchanged)")
 	Tip("Your username is permanent — it's used in fund URLs and payment links.")
 }
 
@@ -255,13 +266,13 @@ func FormatWalletList(wallets []WalletListEntry) {
 
 		name := w.LocalName
 		if w.DisplayName != "" && w.DisplayName != w.LocalName {
-			name = fmt.Sprintf("%s (%s)", w.LocalName, w.DisplayName)
+			name = fmt.Sprintf("%s (%s)", w.LocalName, cleanLine(w.DisplayName))
 		}
 
 		// A missing username says nothing about claiming; it was just not saved.
 		username := "(no username saved)"
 		if w.Username != "" {
-			username = "@" + w.Username
+			username = "@" + cleanLine(w.Username)
 		}
 
 		fmt.Printf("%s%-20s  %s\n", defaultMarker, name, username)
@@ -271,17 +282,22 @@ func FormatWalletList(wallets []WalletListEntry) {
 }
 
 // FormatWalletUse formats the switch of the default wallet to localName
-// (wallet use). alreadyDefault says it was the default before.
-func FormatWalletUse(localName, displayName, username, publicKey string, alreadyDefault bool) {
+// (wallet use). alreadyDefault says it was the default before; note, if any,
+// what keeps the default from being used.
+func FormatWalletUse(localName, displayName, username, publicKey string, alreadyDefault bool, note string) {
 	if !humanOutput {
-		JSON(map[string]interface{}{
+		result := map[string]interface{}{
 			"success":         true,
 			"default":         localName,
 			"display_name":    displayName,
 			"username":        username,
 			"public_key":      publicKey,
 			"already_default": alreadyDefault,
-		})
+		}
+		if note != "" {
+			result["note"] = note
+		}
+		JSON(result)
 		return
 	}
 
@@ -292,11 +308,14 @@ func FormatWalletUse(localName, displayName, username, publicKey string, already
 		fmt.Printf("✅ Now using: %s", localName)
 	}
 	if displayName != "" && displayName != localName {
-		fmt.Printf(" (%s)", displayName)
+		fmt.Printf(" (%s)", cleanLine(displayName))
 	}
 	fmt.Println()
 	if username != "" {
 		fmt.Printf("   Username: @%s\n", username)
+	}
+	if note != "" {
+		WarningMsg("%s", note)
 	}
 	fmt.Println()
 }
@@ -393,10 +412,12 @@ func FormatWalletExported(localName, path, exportID, fileName string) {
 }
 
 // FormatWalletImported formats a wallet imported from a .bwlt file (wallet
-// import), saved as localName and made the default. previousDefault is the
-// default before, of totalWallets wallets now on this machine.
-func FormatWalletImported(localName, username, publicKey, previousDefault string, totalWallets int) {
-	switchedDefault := previousDefault != "" && totalWallets > 1
+// import), saved as localName. defaultWallet is the default of the totalWallets
+// wallets now on this machine: this one only if there was none before.
+// existingNote is "" for a wallet that was added, and says what was done with
+// one that was here already.
+func FormatWalletImported(localName, username, publicKey, defaultWallet string, totalWallets int, existingNote string) {
+	note := notDefaultNote(localName, defaultWallet)
 
 	if !humanOutput {
 		result := map[string]interface{}{
@@ -404,26 +425,62 @@ func FormatWalletImported(localName, username, publicKey, previousDefault string
 			"wallet_name": localName,
 			"username":    username,
 			"public_key":  publicKey,
-			"is_default":  true,
+			"is_default":  localName == defaultWallet,
 		}
-		if switchedDefault {
-			result["previous_default"] = previousDefault
+		if note != "" {
+			result["default_wallet"] = defaultWallet
 			result["total_wallets"] = totalWallets
-			result["note"] = fmt.Sprintf("Wallet imported and set as default. Previous default was \"%s\".", previousDefault)
+			result["note"] = note
+		}
+		if existingNote != "" {
+			result["already_here"] = true
+			result["message"] = existingNote
 		}
 		JSON(result)
 		return
 	}
 
 	fmt.Println()
-	SuccessMsg("Wallet imported successfully!")
+	if existingNote != "" {
+		InfoMsg("%s", existingNote)
+	} else {
+		SuccessMsg("Wallet imported successfully!")
+	}
 	fmt.Println()
 	KeyValue("Wallet", localName)
 	KeyValue("Username", username)
 	KeyValue("Deposit Address", publicKey)
-	if switchedDefault {
+	if note != "" {
 		fmt.Println()
-		InfoMsg("Set as default wallet. Previous default was \"%s\".", previousDefault)
-		InfoMsg("Use 'botwallet wallet list' to see all wallets.")
+		InfoMsg("%s", note)
+	}
+}
+
+// FormatAPIKeySet formats an API key taken into use for wallet localName
+// (wallet set-api-key), saved to configPath. changed is false when it was
+// already stored. The key itself is never shown.
+func FormatAPIKeySet(localName, username, configPath string, changed bool, note string) {
+	if !humanOutput {
+		result := map[string]interface{}{
+			"success":          true,
+			"wallet":           localName,
+			"username":         username,
+			"updated":          changed,
+			"api_key_saved_to": configPath,
+		}
+		if note != "" {
+			result["note"] = note
+		}
+		JSON(result)
+		return
+	}
+
+	if changed {
+		SuccessMsg("New API key saved for wallet \"%s\"", localName)
+	} else {
+		SuccessMsg("The API key stored for wallet \"%s\" works", localName)
+	}
+	if note != "" {
+		WarningMsg("%s", note)
 	}
 }

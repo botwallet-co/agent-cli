@@ -9,13 +9,27 @@ package output
 // amount_usdc, then the older amount).
 
 // getString safely extracts a string from a map, returning "" if missing/nil.
+// In human mode it is made fit for one line of the terminal (cleanLine); use
+// getText for text that may span lines.
 func getString(data map[string]interface{}, keys ...string) string {
 	for _, key := range keys {
 		if v, ok := data[key].(string); ok {
+			if humanOutput {
+				return cleanLine(v)
+			}
 			return v
 		}
 	}
 	return ""
+}
+
+// getText is getString for text that may span lines.
+func getText(data map[string]interface{}, key string) string {
+	v, _ := data[key].(string)
+	if humanOutput {
+		return cleanText(v)
+	}
+	return v
 }
 
 // getFloat safely extracts a float64 from a map, returning 0 if missing/nil.

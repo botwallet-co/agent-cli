@@ -6,9 +6,10 @@
 //
 // Security:
 //   - Rejects private and local addresses (as IPs, numbers or names under
-//     localhost), localhost, and non-HTTP(S) schemes
+//     localhost), localhost, and non-HTTP(S) schemes, and checks the address
+//     a host name resolves to when connecting (dial.go)
 //   - Probes (Fetch) follow at most 5 redirects, check every new address
-//     the same way, and drop credentials when the origin changes
+//     the same way, and drop the caller's headers when the origin changes
 //   - A request for payment from another host than the one probed is not
 //     prepared (CheckAnsweringHost): the caller's headers were meant for
 //     the probed host
@@ -16,7 +17,8 @@
 //     redirects — signed transactions go only to the checked URL and must
 //     never travel over plaintext
 //   - CheckPaidRequest refuses a paid request before Key 1 signs it
-//   - Timeouts enforced to prevent hanging on slow APIs
+//   - Timeouts enforced to prevent hanging on slow APIs: a paid request waits
+//     as long as the API's offer says it needs, within bounds (PaidTimeout)
 //   - Response body size capped to prevent OOM
 // =============================================================================
 
@@ -35,34 +37,42 @@ import (
 
 const (
 	maxResponseBody = 10 * 1024 * 1024 // 10 MB cap
-	requestTimeout  = 30 * time.Second
-	maxRedirects    = 5 // followed by a probe, as by the MCP server
+	requestTimeout  = 30 * time.Second // of a probe or a Bazaar search
+	maxRedirects    = 5                // followed by a probe, as by the MCP server
 
 	// userAgent is sent with every request this package makes.
 	userAgent = "Botwallet-CLI/x402"
+)
+
+// How long to wait for the answer to a paid request (PaidTimeout). The MCP
+// server uses the same limits. Variables, so that tests can shorten them.
+var (
+	paidTimeoutMin    = 30 * time.Second
+	paidTimeoutMax    = 180 * time.Second
+	paidTimeoutMargin = 10 * time.Second // for the network, on top of the API's own time
 )
 
 // facilitatorClient sends the Bazaar discovery requests (DiscoverAPIs).
 var facilitatorClient = &http.Client{Timeout: requestTimeout}
 
 // probeClient sends probes (Fetch). See checkProbeRedirect.
-var probeClient = &http.Client{Timeout: requestTimeout, CheckRedirect: checkProbeRedirect}
+var probeClient = &http.Client{Timeout: requestTimeout, Transport: publicTransport(), CheckRedirect: checkProbeRedirect}
 
 // paidClient sends paid requests (FetchWithPayment). It follows no
 // redirects, so the signed payment goes to the checked URL and nowhere else:
-// a redirect is the API's answer.
+// a redirect is the API's answer. Its timeout is set per request.
 var paidClient = &http.Client{
-	Timeout: requestTimeout,
+	Transport: publicTransport(),
 	CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
 }
 
 // checkProbeRedirect is the redirect policy of probes: at most maxRedirects
-// redirects, every new URL checked with ValidateURL, and no credentials
-// (Authorization, Cookie, Proxy-Authorization) once a hop has left the
-// first request's origin. net/http copies the first request's headers to
-// every hop, so they are dropped from each later one.
+// redirects, every new URL checked with ValidateURL, and only
+// portableHeaders once a hop has left the first request's origin: an API key
+// can be in a header of any name. net/http copies the first request's headers
+// to every hop, so they are dropped from each later one.
 func checkProbeRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) > maxRedirects {
 		return fmt.Errorf("stopped after %d redirects", maxRedirects)
@@ -75,11 +85,19 @@ func checkProbeRedirect(req *http.Request, via []*http.Request) error {
 		leftOrigin = leftOrigin || !sameOrigin(hop.URL, via[0].URL)
 	}
 	if leftOrigin {
-		for _, name := range []string{"Authorization", "Cookie", "Proxy-Authorization"} {
-			req.Header.Del(name)
+		for name := range req.Header {
+			if !portableHeaders[http.CanonicalHeaderKey(name)] {
+				delete(req.Header, name)
+			}
 		}
 	}
 	return nil
+}
+
+// portableHeaders describe the request and carry no credentials, so they
+// follow a redirect to another origin.
+var portableHeaders = map[string]bool{
+	"Accept": true, "Accept-Language": true, "Content-Type": true, "User-Agent": true,
 }
 
 // sameOrigin reports whether a and b have the same scheme, host and port.
@@ -105,8 +123,8 @@ func hostName(u *url.URL) string {
 // than the one probed (a subdomain is another host). x402 fetch prepares
 // the payment for the URL that answered, and x402 fetch confirm sends the
 // caller's headers there. Those headers were meant for the host that was
-// probed, and the probe itself kept Authorization, Cookie and
-// Proxy-Authorization from every other origin (checkProbeRedirect), so a
+// probed, and the probe itself kept them from every other origin
+// (checkProbeRedirect), so a
 // request for payment from another host is not prepared. Another path, port
 // or scheme on the same host is still the API that was probed.
 //
@@ -134,7 +152,31 @@ var blockedNetworks = parseNetworks(
 	"224.0.0.0/4", "240.0.0.0/4",
 	// ::, ::1 and the old IPv4-compatible form ::a.b.c.d
 	"::/96", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+	// NAT64 prefix for a network's own use (RFC 8215)
+	"64:ff9b:1::/48",
 )
+
+// Ranges whose addresses stand for an IPv4 address: NAT64 (RFC 6052, the last
+// 4 bytes) and 6to4 (RFC 3056, bytes 2 to 5).
+var (
+	nat64Range     = parseNetworks("64:ff9b::/96")[0]
+	sixToFourRange = parseNetworks("2002::/16")[0]
+)
+
+// embeddedIPv4 returns the IPv4 address that a NAT64 or 6to4 address stands
+// for, or nil.
+func embeddedIPv4(ip net.IP) net.IP {
+	v6 := ip.To16()
+	switch {
+	case v6 == nil || ip.To4() != nil:
+		return nil
+	case nat64Range.Contains(v6):
+		return net.IPv4(v6[12], v6[13], v6[14], v6[15])
+	case sixToFourRange.Contains(v6):
+		return net.IPv4(v6[2], v6[3], v6[4], v6[5])
+	}
+	return nil
+}
 
 func parseNetworks(cidrs ...string) []*net.IPNet {
 	networks := make([]*net.IPNet, len(cidrs))
@@ -149,8 +191,12 @@ func parseNetworks(cidrs ...string) []*net.IPNet {
 }
 
 // isBlockedIP reports whether ip is not on the public internet. An
-// IPv4-mapped IPv6 address (::ffff:a.b.c.d) is checked as the IPv4 address.
+// IPv4-mapped IPv6 address (::ffff:a.b.c.d) is checked as the IPv4 address,
+// and so is one that stands for an IPv4 address (embeddedIPv4).
 func isBlockedIP(ip net.IP) bool {
+	if v4 := embeddedIPv4(ip); v4 != nil {
+		ip = v4
+	}
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
 		return true
 	}
@@ -220,6 +266,36 @@ func parseIPv4Number(part string) (uint64, bool) {
 	}
 	n, err := strconv.ParseUint(part, base, 64)
 	return n, err == nil && n <= 0xffffffff
+}
+
+// EncodeURL returns rawURL without spaces, tabs and line breaks around it, and
+// with every byte outside printable ASCII (0x21 to 0x7e) percent-encoded in its
+// path, query and fragment: a space becomes %20 and "ü" becomes %C3%BC. The
+// Botwallet API takes URLs in this form only. The scheme and the host stay as
+// typed, and so does everything else that is printable ASCII, %XX sequences
+// included. The MCP server encodes URLs the same way (encodeUrl in
+// packages/mcp/src/x402): the two find each other's payments by the URL.
+func EncodeURL(rawURL string) string {
+	rawURL = strings.Trim(rawURL, " \t\r\n") // not TrimSpace: JavaScript's trim() removes other characters
+	_, afterScheme, ok := strings.Cut(rawURL, "://")
+	if !ok {
+		return rawURL
+	}
+	hostEnd := strings.IndexAny(afterScheme, "/?#")
+	if hostEnd < 0 {
+		return rawURL
+	}
+	start := len(rawURL) - len(afterScheme) + hostEnd
+	var out strings.Builder
+	out.WriteString(rawURL[:start])
+	for _, b := range []byte(rawURL[start:]) {
+		if b < 0x21 || b > 0x7e {
+			fmt.Fprintf(&out, "%%%02X", b)
+		} else {
+			out.WriteByte(b)
+		}
+	}
+	return out.String()
 }
 
 // ValidateURL rejects URLs that point to private/internal networks: a local
@@ -355,10 +431,23 @@ func Fetch(targetURL, method string, headers map[string]string, body string) (*h
 	return probeClient.Do(req)
 }
 
-// FetchWithPayment retries the request with the X-Payment header attached.
+// PaidTimeout is how long to wait for the answer to a paid request: what the
+// API's offer says it needs (maxTimeoutSeconds), within bounds. 0 means that
+// is not known, and gives the longest: the API may already hold the payment,
+// so giving up early can lose what was paid for.
+func PaidTimeout(maxTimeoutSeconds int) time.Duration {
+	if maxTimeoutSeconds == 0 || maxTimeoutSeconds >= int(paidTimeoutMax/time.Second) {
+		return paidTimeoutMax
+	}
+	return min(paidTimeoutMax, max(paidTimeoutMin, time.Duration(maxTimeoutSeconds)*time.Second+paidTimeoutMargin))
+}
+
+// FetchWithPayment retries the request with the signed payment (BuildXPaymentHeader)
+// in the X-PAYMENT header.
 // Enforces HTTPS — a signed Solana transaction must never travel over
 // plaintext — and returns a redirect as the answer instead of following it.
-func FetchWithPayment(targetURL, method string, headers map[string]string, body string, xPayment string) (*http.Response, error) {
+// timeout (PaidTimeout) covers the whole answer, its body included.
+func FetchWithPayment(targetURL, method string, headers map[string]string, body string, xPayment string, timeout time.Duration) (*http.Response, error) {
 	if err := CheckPaidRequest(targetURL, method, headers); err != nil {
 		return nil, err
 	}
@@ -367,7 +456,9 @@ func FetchWithPayment(targetURL, method string, headers map[string]string, body 
 		return nil, err
 	}
 	req.Header.Set("X-Payment", xPayment)
-	return paidClient.Do(req)
+	client := *paidClient
+	client.Timeout = timeout
+	return client.Do(req)
 }
 
 // readCapped reads r up to max bytes. truncated reports that r held more,
@@ -380,14 +471,16 @@ func readCapped(r io.Reader, max int64) (data []byte, truncated bool, err error)
 	return data, false, err
 }
 
-// ReadResponseBody reads a response body with a size cap to prevent OOM.
-func ReadResponseBody(resp *http.Response) (string, error) {
+// MaxResponseBody is how much of an API's answer is read, in bytes.
+const MaxResponseBody = maxResponseBody
+
+// ReadResponseBody reads a response body up to MaxResponseBody. truncated
+// reports that the body was longer, or that reading stopped with err after a
+// part of it arrived.
+func ReadResponseBody(resp *http.Response) (body string, truncated bool, err error) {
 	data, truncated, err := readCapped(resp.Body, maxResponseBody)
 	if err != nil {
-		return "", fmt.Errorf("failed to read response body: %w", err)
+		return string(data), len(data) > 0, fmt.Errorf("failed to read response body: %w", err)
 	}
-	if truncated {
-		return string(data), fmt.Errorf("response body exceeds %d bytes (truncated)", maxResponseBody)
-	}
-	return string(data), nil
+	return string(data), truncated, nil
 }

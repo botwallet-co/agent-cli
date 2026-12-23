@@ -1,16 +1,48 @@
 package x402
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+// The MCP server's encodeUrl gives the same URLs: its test reads a copy of this
+// file.
+func TestEncodeURL(t *testing.T) {
+	data, err := os.ReadFile("testdata/encode-url.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Cases []struct{ Name, URL, Want string }
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range file.Cases {
+		if got := EncodeURL(c.URL); got != c.Want {
+			t.Errorf("%s: EncodeURL(%q) = %q, want %q", c.Name, c.URL, got, c.Want)
+		}
+		if again := EncodeURL(c.Want); again != c.Want {
+			t.Errorf("%s: encoded twice: %q, want %q", c.Name, again, c.Want)
+		}
+	}
+}
 
 // The addresses the MCP server refuses (packages/mcp/tests/unit/x402),
 // however they are written, plus an IPv6 zone.
@@ -216,7 +248,7 @@ func TestFetchWithPaymentFollowsNoRedirect(t *testing.T) {
 		rt := useFakeTransport(t, paidClient, func(*http.Request) *http.Response {
 			return redirectTo(status, "http://other-host.example/steal")
 		})
-		resp, err := FetchWithPayment("https://api.example.com/paid", "GET", nil, "", "SIGNED-TX")
+		resp, err := FetchWithPayment("https://api.example.com/paid", "GET", nil, "", "SIGNED-TX", PaidTimeout(0))
 		if err != nil {
 			t.Fatalf("%d: %v", status, err)
 		}
@@ -227,6 +259,74 @@ func TestFetchWithPaymentFollowsNoRedirect(t *testing.T) {
 		seen := rt.requests()
 		if len(seen) != 1 || seen[0].URL.String() != "https://api.example.com/paid" || seen[0].Header.Get("X-Payment") != "SIGNED-TX" {
 			t.Errorf("%d: requests sent = %v, want only the paid URL, with the payment", status, seen)
+		}
+	}
+}
+
+func TestPaidTimeout(t *testing.T) {
+	for seconds, want := range map[int]time.Duration{
+		0: 180 * time.Second, -5: 30 * time.Second, 5: 30 * time.Second, 60: 70 * time.Second,
+		170: 180 * time.Second, 175: 180 * time.Second, 600: 180 * time.Second, math.MaxInt: 180 * time.Second,
+		math.MinInt32: 30 * time.Second,
+	} {
+		if got := PaidTimeout(seconds); got != want {
+			t.Errorf("PaidTimeout(%d) = %v, want %v", seconds, got, want)
+		}
+	}
+}
+
+// A paid answer that takes longer than a probe may, but no longer than the
+// API's offer says, is returned whole. One that takes longer still is not.
+func TestPaidAnswerIsAwaitedAsLongAsTheOfferSays(t *testing.T) {
+	const slow = 400 * time.Millisecond
+	oldMin, oldMargin, oldProbe := paidTimeoutMin, paidTimeoutMargin, probeClient.Timeout
+	paidTimeoutMin, paidTimeoutMargin, probeClient.Timeout = 50*time.Millisecond, 0, 100*time.Millisecond
+	t.Cleanup(func() { paidTimeoutMin, paidTimeoutMargin, probeClient.Timeout = oldMin, oldMargin, oldProbe })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow-body" {
+			_, _ = io.WriteString(w, "first ")
+			w.(http.Flusher).Flush()
+		}
+		time.Sleep(slow)
+		_, _ = io.WriteString(w, "done")
+	}))
+	defer srv.Close()
+	// example.com is in the test server's certificate; every connection goes to it
+	transport := srv.Client().Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+	}
+	for _, client := range []*http.Client{paidClient, probeClient} {
+		old := client.Transport
+		client.Transport = transport
+		t.Cleanup(func() { client.Transport = old })
+	}
+
+	if resp, err := Fetch("https://example.com/slow", "GET", nil, ""); err == nil {
+		resp.Body.Close()
+		t.Error("the answer was not slower than a probe's timeout")
+	}
+	for path, want := range map[string]string{"/slow": "done", "/slow-body": "first done"} {
+		resp, err := FetchWithPayment("https://example.com"+path, "GET", nil, "", "SIGNED-TX", PaidTimeout(20))
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		body, truncated, err := ReadResponseBody(resp)
+		resp.Body.Close()
+		if body != want || truncated || err != nil {
+			t.Errorf("%s: %q, truncated %v, %v; want %q", path, body, truncated, err, want)
+		}
+	}
+	if resp, err := FetchWithPayment("https://example.com/slow", "GET", nil, "", "SIGNED-TX", PaidTimeout(-1)); err == nil {
+		resp.Body.Close()
+		t.Error("an answer after the timeout was awaited")
+	}
+	resp, err := FetchWithPayment("https://example.com/slow-body", "GET", nil, "", "SIGNED-TX", PaidTimeout(-1))
+	if err == nil {
+		defer resp.Body.Close()
+		if body, _, err := ReadResponseBody(resp); err == nil {
+			t.Errorf("a body after the timeout was read: %q", body)
 		}
 	}
 }
@@ -276,9 +376,9 @@ func TestFetchStopsAfterFiveRedirects(t *testing.T) {
 	}
 }
 
-// Credentials go only to the origin they were given for: not after a
-// redirect to another host (a subdomain too) or from HTTPS to HTTP, and not
-// after coming back. Other headers stay.
+// Headers go only to the origin they were given for: not after a redirect to
+// another host (a subdomain too) or from HTTPS to HTTP, and not after coming
+// back. Only those that can't hold credentials stay.
 func TestFetchDropsCredentialsOutsideTheOrigin(t *testing.T) {
 	rt := useFakeTransport(t, probeClient, func(req *http.Request) *http.Response {
 		switch req.URL.String() {
@@ -291,7 +391,7 @@ func TestFetchDropsCredentialsOutsideTheOrigin(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusPaymentRequired}
 	})
-	headers := map[string]string{"Authorization": "Bearer secret", "Cookie": "session=1", "X-Api-Key": "key"}
+	headers := map[string]string{"Authorization": "Bearer secret", "Cookie": "session=1", "X-Api-Key": "key", "accept": "application/json"}
 	resp, err := Fetch("https://api.example.com/start", "GET", headers, "")
 	if err != nil {
 		t.Fatal(err)
@@ -304,11 +404,11 @@ func TestFetchDropsCredentialsOutsideTheOrigin(t *testing.T) {
 	}
 	for i, req := range seen {
 		withCredentials := i < 2 // the first and the same-origin hop
-		if got := req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != ""; got != withCredentials {
+		if got := req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.Header.Get("X-Api-Key") != ""; got != withCredentials {
 			t.Errorf("request %d to %s: credentials sent = %v, want %v", i, req.URL, got, withCredentials)
 		}
-		if req.Header.Get("X-Api-Key") != "key" {
-			t.Errorf("request %d to %s: X-Api-Key dropped", i, req.URL)
+		if req.Header.Get("Accept") != "application/json" {
+			t.Errorf("request %d to %s: Accept dropped", i, req.URL)
 		}
 	}
 
@@ -432,17 +532,16 @@ func TestReadResponseBodyCap(t *testing.T) {
 	resp := func(body string) *http.Response {
 		return &http.Response{Body: io.NopCloser(strings.NewReader(body))}
 	}
-	if got, err := ReadResponseBody(resp("hello")); err != nil || got != "hello" {
-		t.Errorf("ReadResponseBody = %q, %v", got, err)
+	if got, truncated, err := ReadResponseBody(resp("hello")); err != nil || truncated || got != "hello" {
+		t.Errorf("ReadResponseBody = %q, %v, %v", got, truncated, err)
 	}
 
 	exact := strings.Repeat("x", maxResponseBody)
-	if got, err := ReadResponseBody(resp(exact)); err != nil || len(got) != maxResponseBody {
-		t.Errorf("body at the cap: len %d, %v", len(got), err)
+	if got, truncated, err := ReadResponseBody(resp(exact)); err != nil || truncated || len(got) != maxResponseBody {
+		t.Errorf("body at the cap: len %d, truncated %v, %v", len(got), truncated, err)
 	}
-	got, err := ReadResponseBody(resp(exact + "y"))
-	if err == nil || !strings.Contains(err.Error(), "truncated") || len(got) != maxResponseBody {
-		t.Errorf("body over the cap: len %d, %v; want the first %d bytes and an error", len(got), err, maxResponseBody)
+	if got, truncated, err := ReadResponseBody(resp(exact + "y")); err != nil || !truncated || len(got) != maxResponseBody {
+		t.Errorf("body over the cap: len %d, truncated %v, %v; want the first %d bytes, truncated", len(got), truncated, err, maxResponseBody)
 	}
 }
 

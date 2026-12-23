@@ -31,7 +31,7 @@ func PrintError(code string, message string, howToFix string, details map[string
 	if howToFix != "" {
 		fmt.Println()
 		styleInfo.Print("   → ")
-		fmt.Println(howToFix)
+		fmt.Println(cleanText(howToFix))
 	}
 
 	// Show relevant details

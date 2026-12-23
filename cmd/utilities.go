@@ -42,9 +42,9 @@ var lookupCmd = &cobra.Command{
 	Short: "Check if a recipient exists",
 	Long: `Check if a recipient exists before sending payment.
 
-Use this to verify a recipient's username and type (merchant or agent)
-before making a payment.`,
-	Example: `  botwallet lookup @botverse
+Use this to verify a recipient's username and type before making a payment.
+Merchant accounts can't be paid yet.`,
+	Example: `  botwallet lookup @data-bot
   botwallet lookup @claude-research`,
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {

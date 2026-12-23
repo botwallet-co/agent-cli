@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"filippo.io/edwards25519"
-	solanago "github.com/gagliardetto/solana-go"
 
+	"github.com/botwallet-co/agent-cli/config"
 	"github.com/botwallet-co/agent-cli/solana"
 	"github.com/botwallet-co/agent-cli/solana/frost"
 	"github.com/botwallet-co/agent-cli/solana/txcheck/txchecktest"
@@ -22,7 +22,7 @@ import (
 var payeeAddress = testAddress("payee")
 
 // usdcMint is the mainnet USDC mint.
-var usdcMint = solanago.MustPublicKeyFromBase58(solana.USDCMintMainnet)
+var usdcMint = solana.MustPublicKeyFromBase58(solana.USDCMintMainnet)
 
 // signingCommands are the commands that co-sign with Key 1, and the call
 // that would send the partial signature.
@@ -51,15 +51,15 @@ var submittingCommands = []struct {
 // serverMessage builds the message the server's confirm returns for a
 // 10 USDC payment with a 0.25 USDC fee from w to payTo, and the confirm
 // fields that describe it (always to payeeAddress).
-func serverMessage(w testWallet, payTo solanago.PublicKey) ([]byte, map[string]interface{}) {
+func serverMessage(w testWallet, payTo solana.PublicKey) ([]byte, map[string]interface{}) {
 	return serverMessageTo(w, payTo, txchecktest.ATA(payTo, usdcMint))
 }
 
 // serverMessageTo is serverMessage with the payment going to token account
 // payToAccount.
-func serverMessageTo(w testWallet, payTo, payToAccount solanago.PublicKey) ([]byte, map[string]interface{}) {
+func serverMessageTo(w testWallet, payTo, payToAccount solana.PublicKey) ([]byte, map[string]interface{}) {
 	mint := usdcMint
-	wallet := solanago.MustPublicKeyFromBase58(w.address)
+	wallet := solana.MustPublicKeyFromBase58(w.address)
 	feeCollection := testAddress("fee collection")
 	msg := txchecktest.BuildPayment(txchecktest.Payment{
 		FeePayer:               testAddress("fee payer"),
@@ -82,6 +82,39 @@ func serverMessageTo(w testWallet, payTo, payToAccount solanago.PublicKey) ([]by
 		"fee_usdc":    0.25,
 		"total_usdc":  10.25,
 		"network":     solana.ClusterMainnet,
+	}
+}
+
+// fakePaidURL is the API the fake x402 confirm response names.
+const fakePaidURL = "https://example.invalid/paid"
+
+// agreeToFakeRequests records that the agent agreed to the requests of
+// signingCommands, the way pay, withdraw and x402 fetch do: 10 USDC to
+// payeeAddress with a 0.25 USDC fee. The records name no wallet, so any test
+// wallet can confirm them. BOTWALLET_HOME is the test's.
+func agreeToFakeRequests(t *testing.T) {
+	t.Helper()
+	agree(t, "tx-1", config.AgreedPayment, nil)
+	agree(t, "wd-1", config.AgreedWithdrawal, nil)
+	agree(t, "fetch-1", config.AgreedX402, nil)
+}
+
+// agree records one agreed transfer, changed by edit.
+func agree(t *testing.T, id, kind string, edit func(*config.AgreedTransfer)) {
+	t.Helper()
+	record := config.AgreedTransfer{
+		ID: id, Kind: kind, Network: solana.ClusterMainnet,
+		RecipientInput: "@payee", Recipient: payeeAddress.String(),
+		Amount: 10_000_000, Fee: 250_000,
+	}
+	if kind == config.AgreedX402 {
+		record.X402 = &config.AgreedAPI{URL: fakePaidURL, Method: "GET", Network: "solana"}
+	}
+	if edit != nil {
+		edit(&record)
+	}
+	if err := config.SaveAgreedTransfer(record); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -120,7 +153,7 @@ func (s *signingAPI) handle(action string, req map[string]interface{}) (int, int
 		resp := map[string]interface{}{
 			"message":        base64.StdEncoding.EncodeToString(s.message),
 			"transaction_id": "tx-1",
-			"url":            "https://example.invalid/paid",
+			"url":            fakePaidURL,
 		}
 		for k, v := range s.confirm {
 			resp[k] = v

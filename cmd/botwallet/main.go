@@ -4,6 +4,8 @@
 //
 // which installs a binary named botwallet. It is the same program as the
 // module's root main package, which release builds use; keep the two in step.
+//
+//go:debug x509sslcertoverrideplatform=0
 package main
 
 import (

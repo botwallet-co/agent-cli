@@ -16,28 +16,32 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   goreleaser:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    environment: release # waits for its reviewers: Settings → Environments
+    permissions:
+      contents: write # creates the GitHub Release
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: v2.20.6
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -46,23 +50,25 @@ jobs:
 
   # Publishes @botwallet/agent-cli via npm trusted publishing (OIDC) — no npm token.
   # Trusted publisher is configured on npmjs.com → @botwallet/agent-cli → Settings
-  # (repo botwallet-co/agent-cli, workflow release.yml).
+  # (repo botwallet-co/agent-cli, workflow release.yml, environment npm).
   npm-publish:
     needs: goreleaser
     # Also runs when goreleaser is skipped (workflow_dispatch)
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
+    environment: npm # waits for its reviewers: Settings → Environments
     permissions:
       contents: read
       id-token: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
@@ -85,12 +91,25 @@ jobs:
 
       - name: Update package version
         working-directory: npm
-        run: npm version ${{ steps.version.outputs.VERSION }} --no-git-tag-version --allow-same-version
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      # scripts/install.js checks the binary it downloads against this file
+      - name: Bundle the release checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --dir npm --clobber
+          grep -Eq '^[0-9a-f]{64} ' npm/checksums.txt
 
       - name: Publish to npm
         working-directory: npm
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
-          if npm view "@botwallet/agent-cli@${{ steps.version.outputs.VERSION }}" version >/dev/null 2>&1; then
+          if npm view "@botwallet/agent-cli@$VERSION" version >/dev/null 2>&1; then
             echo "already published — skipping"
           else
             # npm needs an explicit dist-tag for a prerelease. Every release so far is

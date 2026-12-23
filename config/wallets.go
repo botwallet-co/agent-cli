@@ -123,6 +123,27 @@ func UpdateWalletDisplayName(localName, newDisplayName string) error {
 	})
 }
 
+// SetWalletAPIKey replaces the API key of a wallet in config.json, after the
+// owner made a new one in the dashboard. Nothing else in the entry changes.
+func SetWalletAPIKey(localName, apiKey string) error {
+	return withConfigLock(func(dir Dir) error {
+		cfg, err := loadConfigFrom(dir)
+		if err != nil {
+			return err
+		}
+
+		wallet, exists := cfg.Wallets[localName]
+		if !exists {
+			return &WalletNotFoundError{Name: localName, Available: walletNames(cfg)}
+		}
+
+		wallet.APIKey = apiKey
+		cfg.Wallets[localName] = wallet
+
+		return saveConfig(dir, cfg)
+	})
+}
+
 // freeLocalName returns sanitize(name), or the same with a -2, -3, ...
 // suffix, choosing the first that is neither a config entry nor an existing
 // seed file in dir. A seed file without a config entry still holds some

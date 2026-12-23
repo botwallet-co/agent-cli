@@ -183,9 +183,13 @@ var walletImportCmd = &cobra.Command{
 The file is decrypted using a key retrieved from the Botwallet server.
 The server gives out that key up to 5 times within 24 hours of the export;
 after that, run 'wallet export' again on the machine that has the wallet.
-The wallet is added to your local configuration and set as default.
+The wallet is added to your local configuration. It becomes the default only if
+there is no default wallet yet; otherwise choose it with --wallet <name>, with
+the BOTWALLET_WALLET environment variable, or with 'wallet use <name>'.
 
 If a wallet with the same name already exists locally, a numeric suffix is added.
+A wallet that is already on this computer is not added again: if the file holds a
+newer API key for it, that key is taken into use.
 Delete the .bwlt file once the wallet is imported.`,
 	Example: `  botwallet wallet import my-wallet.bwlt
   botwallet wallet import research.bwlt --name "My Research Wallet"`,
@@ -203,6 +207,14 @@ Delete the .bwlt file once the wallet is imported.`,
 
 		if output.IsHumanOutput() {
 			output.InfoMsg("Importing wallet from %s...", filepath.Base(filePath))
+		}
+
+		// The export allows only a few imports, so check first that this one
+		// can be saved
+		if err := config.PrepareNewWallet(); err != nil {
+			exitError("CONFIG_ERROR", fmt.Sprintf("Cannot save a wallet on this computer: %v", err),
+				"Fix the problem above, then run the same command again. Nothing was imported.", nil)
+			return
 		}
 
 		// Call server to get decryption key (no auth needed)
@@ -272,7 +284,7 @@ Delete the .bwlt file once the wallet is imported.`,
 			displayName = payload.Username
 		}
 
-		// Save seed and add to config (sets as default). The local name gets a
+		// Save seed and add to config. The local name gets a
 		// -2, -3, ... suffix if it is taken, and no existing seed file is replaced.
 		saved, err := config.AddWalletWithInfo(
 			displayName, payload.Username, displayName, payload.APIKey, payload.PublicKey, payload.Seed,
@@ -283,12 +295,44 @@ Delete the .bwlt file once the wallet is imported.`,
 			return
 		}
 
-		output.FormatWalletImported(saved.LocalName, payload.Username, payload.PublicKey, saved.PreviousDefault, saved.TotalWallets)
+		note := ""
+		if saved.Existing != nil {
+			note = existingWalletNote(saved, payload.APIKey)
+		}
+		output.FormatWalletImported(saved.LocalName, payload.Username, payload.PublicKey, saved.Default, saved.TotalWallets, note)
 	},
 }
 
+// existingWalletNote says what an import did with a wallet that was already on
+// this computer. An owner can have replaced the API key since the wallet came
+// here, or since the file was made, so a different key in the file is taken
+// into use only if Botwallet accepts it for this wallet: only the newest works.
+func existingWalletNote(saved config.SavedWallet, apiKey string) string {
+	note := fmt.Sprintf("This wallet was already on this computer as '%s', so it was not added again.", saved.LocalName)
+	if saved.Existing.APIKey == apiKey {
+		return note
+	}
+	stored := &config.ResolvedWallet{LocalName: saved.LocalName, Entry: saved.Existing}
+	info, err := newClient(apiKey).Info()
+	if err == nil {
+		err = checkSameWallet(stored, info)
+	}
+	if err == nil {
+		err = config.SetWalletAPIKey(saved.LocalName, apiKey)
+	}
+	if err != nil && saved.Existing.APIKey == "" {
+		return note + " No API key is stored for it, and the one in the file could not be taken into use. " +
+			"Set its API key with 'botwallet wallet set-api-key'."
+	}
+	if err != nil {
+		return note + " The API key in the file is another one and could not be taken into use, so the stored key was kept. " +
+			"If commands stop with API_KEY_REPLACED, use 'botwallet wallet set-api-key'."
+	}
+	return note + " Its API key was replaced by the newer one in the file."
+}
+
 // checkImportedKeys refuses a payload that would give a wallet that cannot
-// sign, before anything is saved (an imported wallet becomes the default):
+// sign, before anything is saved:
 // Key 1 must be a valid phrase and the address a Solana address. It also
 // joins the words with single spaces, as the seed file stores them. The MCP
 // server checks the same (parseBwltPayload in its config/bwlt.ts).

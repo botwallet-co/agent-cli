@@ -51,30 +51,14 @@ func TestFindSolanaOptionSkipsOtherAssets(t *testing.T) {
 		{Scheme: "exact", Network: "solana", Asset: wrappedSOL, MaxAmountRequired: "1000000", PayTo: payTo},
 		{Scheme: "exact", Network: "solana", Asset: solana.USDCMintMainnet, MaxAmountRequired: "10000", PayTo: payTo},
 	}}
-	opt := FindSolanaOption(pr)
+	opt := FindSolanaOption(pr, "")
 	if opt == nil || opt.Asset != solana.USDCMintMainnet || opt.GetAmount() != "10000" {
 		t.Fatalf("FindSolanaOption = %+v, want the USDC option", opt)
 	}
 
 	pr.Accepts = pr.Accepts[:2]
-	if opt := FindSolanaOption(pr); opt != nil {
+	if opt := FindSolanaOption(pr, ""); opt != nil {
 		t.Errorf("FindSolanaOption = %+v, want nil when only SOL is offered on Solana", opt)
-	}
-}
-
-func TestNormalizeSolanaNetwork(t *testing.T) {
-	for in, want := range map[string]string{
-		"solana":         "solana",
-		"solana-mainnet": "solana",
-		"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "solana",
-		"solana-devnet": "solana-devnet",
-		"Solana-Devnet": "solana-devnet",
-		"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": "solana-devnet",
-		"base": "base",
-	} {
-		if got := NormalizeSolanaNetwork(in); got != want {
-			t.Errorf("NormalizeSolanaNetwork(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 
@@ -134,7 +118,15 @@ func TestParse402Response(t *testing.T) {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}
-		opt := FindSolanaOption(pr)
+		var opt *PaymentOption
+		for i := range pr.Accepts {
+			if IsPayableOption(&pr.Accepts[i]) {
+				opt = &pr.Accepts[i]
+			}
+		}
+		if v2 := c.wantNetwork != "solana"; v2 != (FindSolanaOption(pr, "") == nil) {
+			t.Errorf("%s: version %d must be chosen only for x402 version 1", c.name, pr.Version)
+		}
 		if opt == nil {
 			t.Errorf("%s: no Solana USDC option in %+v", c.name, pr)
 			continue

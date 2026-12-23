@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,7 +15,6 @@ import (
 	"testing"
 
 	"filippo.io/edwards25519"
-	solanago "github.com/gagliardetto/solana-go"
 
 	"github.com/botwallet-co/agent-cli/api"
 	"github.com/botwallet-co/agent-cli/config"
@@ -41,6 +41,16 @@ func TestHelperCLI(t *testing.T) {
 	// main sets the version; BW_TEST_VERSION stands in for it.
 	if v := os.Getenv("BW_TEST_VERSION"); v != "" {
 		SetVersionInfo(v, "test-commit", "test-date")
+	}
+	// BW_TEST_CA is the certificate of a local TLS server to trust. With
+	// GODEBUG=x509usefallbackroots=1 it replaces the system's roots.
+	if path := os.Getenv("BW_TEST_CA"); path != "" {
+		pemData, err := os.ReadFile(path)
+		roots := x509.NewCertPool()
+		if err != nil || !roots.AppendCertsFromPEM(pemData) {
+			os.Exit(3)
+		}
+		x509.SetFallbackRoots(roots)
 	}
 	rootCmd.SetArgs(args)
 	if err := Execute(); err != nil {
@@ -76,7 +86,7 @@ func runCLI(t *testing.T, home, apiURL string, extraEnv []string, args ...string
 	for _, kv := range os.Environ() {
 		name := strings.SplitN(kv, "=", 2)[0]
 		switch strings.ToUpper(name) {
-		case "BOTWALLET_API_KEY", "BW_API_KEY", "BOTWALLET_API_URL", config.ConfigDirEnv:
+		case "BOTWALLET_API_KEY", "BW_API_KEY", "BOTWALLET_API_URL", config.WalletEnv, config.ConfigDirEnv:
 			continue
 		}
 		cmd.Env = append(cmd.Env, kv)
@@ -134,20 +144,28 @@ type fakeAPI struct {
 	actions []string
 	auth    map[string]string                   // action -> Authorization header of its last call
 	bodies  map[string][]map[string]interface{} // action -> request bodies, in order
+	keys    map[string][]string                 // action -> X-Idempotency-Key headers, in order
 }
 
 func newFakeAPI(t *testing.T, handle func(action string, req map[string]interface{}) (int, interface{})) *fakeAPI {
 	t.Helper()
-	f := &fakeAPI{auth: map[string]string{}, bodies: map[string][]map[string]interface{}{}}
+	f := &fakeAPI{auth: map[string]string{}, bodies: map[string][]map[string]interface{}{}, keys: map[string][]string{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req map[string]interface{}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if r.Method == http.MethodGet { // the /public API takes its request in the query
+			req = map[string]interface{}{}
+			for name := range r.URL.Query() {
+				req[name] = r.URL.Query().Get(name)
+			}
+		}
 		action, _ := req["action"].(string)
 
 		f.mu.Lock()
 		f.actions = append(f.actions, action)
 		f.auth[action] = r.Header.Get("Authorization")
 		f.bodies[action] = append(f.bodies[action], req)
+		f.keys[action] = append(f.keys[action], r.Header.Get("X-Idempotency-Key"))
 		f.mu.Unlock()
 
 		status, body := handle(action, req)
@@ -177,6 +195,13 @@ func (f *fakeAPI) requests(action string) []map[string]interface{} {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]map[string]interface{}(nil), f.bodies[action]...)
+}
+
+// keysOf returns the idempotency keys the calls of action carried, in order.
+func (f *fakeAPI) keysOf(action string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.keys[action]...)
 }
 
 // authOf returns the Authorization header the last call of action carried.
@@ -223,6 +248,20 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
+// newKeyShare makes 12 words and the key share they stand for.
+func newKeyShare(t *testing.T) (string, *frost.KeyShare) {
+	t.Helper()
+	words, err := frost.GenerateShareMnemonic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	share, err := frost.KeyShareFromMnemonic(words)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return words, share
+}
+
 // testWallet is a local wallet set up the way wallet create leaves it.
 type testWallet struct {
 	apiKey    string
@@ -242,18 +281,8 @@ func addTestWallet(t *testing.T, home, name string) testWallet {
 // entry has no address, like entries written by older MCP versions.
 func addTestWalletEntry(t *testing.T, home, name string, storeAddress bool) testWallet {
 	t.Helper()
-	mnemonic, err := frost.GenerateShareMnemonic()
-	if err != nil {
-		t.Fatal(err)
-	}
-	agent, err := frost.KeyShareFromMnemonic(mnemonic)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err := frost.GenerateKeyShare()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mnemonic, agent := newKeyShare(t)
+	_, server := newKeyShare(t)
 	groupKey := frost.EncodePoint(frost.ComputeGroupKey(agent.Public, server.Public))
 	w := testWallet{
 		apiKey:    "bw_bot_test_" + name,
@@ -270,11 +299,11 @@ func addTestWalletEntry(t *testing.T, home, name string, storeAddress bool) test
 	if _, err := config.AddWalletWithInfo(name, name+"-user", name, w.apiKey, stored, mnemonic); err != nil {
 		t.Fatal(err)
 	}
+	agreeToFakeRequests(t)
 	return w
 }
 
 // testAddress is a made-up Solana address.
-func testAddress(name string) solanago.PublicKey {
-	h := sha256.Sum256([]byte(name))
-	return solanago.PublicKeyFromBytes(h[:])
+func testAddress(name string) solana.PublicKey {
+	return sha256.Sum256([]byte(name))
 }

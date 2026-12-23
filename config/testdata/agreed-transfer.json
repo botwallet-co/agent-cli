@@ -1,0 +1,2142 @@
+{
+  "$comment": "Examples of the agreed-transfer records and rules in packages/cli-go/config/doc.go (\"Agreed transfers\"). records: which files are valid. requests: what is recorded (record), or null when the server's reply is not what was asked. confirms: with this wallet, record, stated --expect values and confirm reply, the transfer Key 1 may sign (intent), or why it signs nothing (refused): no_record before the server is asked, invalid for a record or stated value that does not fit, mismatch for a confirm reply that differs. resumes: whether an x402 confirm goes on.",
+  "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+  "now": "2026-12-24T09:00:00Z",
+  "records": [
+    {
+      "name": "payment",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "payment with a setup fee",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "250000",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "withdrawal",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "wd-1",
+        "kind": "withdrawal",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "300000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "x402",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "x402 with an idempotency key",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana",
+          "idempotency_key": "x402-c6095ade4537b0fcff02d7ad6be9f7ac"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "x402 with an answer time, headers and a body",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana",
+          "max_timeout_seconds": 60,
+          "had_headers": true,
+          "had_body": true
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "x402 with what the probe sent",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana",
+          "idempotency_key": "x402-0011",
+          "max_timeout_seconds": 120,
+          "had_headers": true,
+          "had_body": true
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "x402 with a message",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z",
+        "message_at": "2026-12-24T09:01:00Z"
+      }
+    },
+    {
+      "name": "no wallet or network on file",
+      "valid": true,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "",
+        "network": "",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "newer version",
+      "valid": false,
+      "record": {
+        "version": 2,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "unknown kind",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "gift",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "no recipient",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "zero amount",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "0",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "amount as a number",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": 10000000,
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "amount with a decimal point",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10.0",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "negative fee",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "-1",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "id with a path",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "../config",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "no expiry",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z"
+      }
+    },
+    {
+      "name": "x402 without the API",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "payment with an API",
+      "valid": false,
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "name": "a name",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "10000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "an address",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "a payment link: the amount is the one shown",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "3F2A9C01BD",
+        "recipient": "",
+        "amount": "0"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "3F2A9C01BD",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "a setup fee is kept apart",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "10000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.35,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0.25
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "250000",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "a withdrawal: 48 hours without an expiry",
+      "asked": {
+        "kind": "withdrawal",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000"
+      },
+      "reply": {
+        "status": "awaiting_approval",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "total_usdc": 10.1,
+        "withdrawal_id": "wd-1",
+        "network_fee_usdc": 0.3
+      },
+      "record": {
+        "version": 1,
+        "id": "wd-1",
+        "kind": "withdrawal",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "300000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "an x402 offer: the exact price",
+      "asked": {
+        "kind": "x402",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "cluster": "mainnet-beta"
+      },
+      "reply": {
+        "status": "pre_approved",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "solana",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z",
+        "solana_network": "mainnet-beta",
+        "fetch_id": "fetch-1",
+        "pay_to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+      },
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      }
+    },
+    {
+      "name": "a shorter life",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "10000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-24T10:00:00Z"
+      },
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-24T10:00:00Z"
+      }
+    },
+    {
+      "name": "another address",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": null
+    },
+    {
+      "name": "another amount",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "10000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 11,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": null
+    },
+    {
+      "name": "no address",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "10000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": null
+    },
+    {
+      "name": "no id",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "10000000"
+      },
+      "reply": {
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": null
+    },
+    {
+      "name": "a fee above the ceiling",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "10000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 1.01,
+        "total_usdc": 10.1,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.1,
+          "account_setup_fee_usdc": 0
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": null
+    },
+    {
+      "name": "a setup fee above its own ceiling",
+      "asked": {
+        "kind": "payment",
+        "recipient_input": "@bob",
+        "recipient": "",
+        "amount": "100000000"
+      },
+      "reply": {
+        "transaction_id": "tx-1",
+        "status": "pre_approved",
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 100,
+        "fee_usdc": 0.71,
+        "total_usdc": 100.71,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.2,
+          "account_setup_fee_usdc": 0.51
+        },
+        "network": "mainnet-beta",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "record": null
+    },
+    {
+      "name": "x402: another address",
+      "asked": {
+        "kind": "x402",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "cluster": "mainnet-beta"
+      },
+      "reply": {
+        "status": "pre_approved",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "solana",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z",
+        "solana_network": "mainnet-beta",
+        "fetch_id": "fetch-1",
+        "pay_to": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
+      },
+      "record": null
+    },
+    {
+      "name": "x402: a higher price",
+      "asked": {
+        "kind": "x402",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "cluster": "mainnet-beta"
+      },
+      "reply": {
+        "status": "pre_approved",
+        "amount_usdc": 0.02,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "solana",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z",
+        "solana_network": "mainnet-beta",
+        "fetch_id": "fetch-1",
+        "pay_to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+      },
+      "record": null
+    },
+    {
+      "name": "x402: a devnet offer, a mainnet wallet",
+      "asked": {
+        "kind": "x402",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "cluster": "devnet"
+      },
+      "reply": {
+        "status": "pre_approved",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "solana",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z",
+        "solana_network": "mainnet-beta",
+        "fetch_id": "fetch-1",
+        "pay_to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+      },
+      "record": null
+    }
+  ],
+  "confirms": [
+    {
+      "name": "payment",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "100000"
+      }
+    },
+    {
+      "name": "payment: a lower fee than agreed",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "250000",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "100000"
+      }
+    },
+    {
+      "name": "payment: with the setup fee",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "250000",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.35,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "350000"
+      }
+    },
+    {
+      "name": "payment: no fee in the reply",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "0"
+      }
+    },
+    {
+      "name": "withdrawal",
+      "kind": "withdrawal",
+      "record": {
+        "version": 1,
+        "id": "wd-1",
+        "kind": "withdrawal",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "300000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.3,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "300000"
+      }
+    },
+    {
+      "name": "x402: the exact price",
+      "kind": "x402",
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=1"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "max_fee": "10000"
+      }
+    },
+    {
+      "name": "network never shown",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "devnet"
+      },
+      "intent": {
+        "network": "devnet",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "100000"
+      }
+    },
+    {
+      "name": "payment: another recipient",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "payment: no recipient",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "payment: another amount",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10.01,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "payment: no amount",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "payment: a higher fee",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.11,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "payment: a setup fee above its own ceiling, the total as agreed",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "100000000",
+        "fee": "200000",
+        "setup_fee": "500000",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 100,
+        "fee_usdc": 0.7,
+        "total_usdc": 100.7,
+        "fee_breakdown": {
+          "platform_fee_usdc": 0.19,
+          "account_setup_fee_usdc": 0.51
+        },
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "payment: another network",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "devnet"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "withdrawal: another recipient",
+      "kind": "withdrawal",
+      "record": {
+        "version": 1,
+        "id": "wd-1",
+        "kind": "withdrawal",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "300000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+        "amount_usdc": 10,
+        "fee_usdc": 0.3,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "withdrawal: another amount",
+      "kind": "withdrawal",
+      "record": {
+        "version": 1,
+        "id": "wd-1",
+        "kind": "withdrawal",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "300000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 9,
+        "fee_usdc": 0.3,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "x402: another recipient",
+      "kind": "x402",
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=1"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "x402: another price",
+      "kind": "x402",
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.02,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=1"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "x402: another URL",
+      "kind": "x402",
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=1",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://other.example.com/"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "x402: a URL recorded as typed, stated as typed",
+      "kind": "x402",
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=new york",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "url": "https://api.example.com/data?q=new york"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=new york"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "max_fee": "10000"
+      }
+    },
+    {
+      "name": "x402: a URL recorded as typed, stated encoded",
+      "kind": "x402",
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=new york",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "url": "https://api.example.com/data?q=new%20york"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=new york"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "max_fee": "10000"
+      }
+    },
+    {
+      "name": "x402: a URL recorded encoded, stated as typed",
+      "kind": "x402",
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=new%20york",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "url": "https://api.example.com/data?q=new york"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=new%20york"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "max_fee": "10000"
+      }
+    },
+    {
+      "name": "x402: another URL stated",
+      "kind": "x402",
+      "record": {
+        "version": 1,
+        "id": "fetch-1",
+        "kind": "x402",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "fee": "10000",
+        "setup_fee": "0",
+        "x402": {
+          "url": "https://api.example.com/data?q=new%20york",
+          "method": "GET",
+          "network": "solana"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "url": "https://api.example.com/data?q=york"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=new%20york"
+      },
+      "refused": "invalid"
+    },
+    {
+      "name": "no record, stated, x402 with a URL kept as typed",
+      "kind": "x402",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "0.0025",
+        "url": "https://api.example.com/data?q=new york"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=new york"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "max_fee": "10000"
+      }
+    },
+    {
+      "name": "a record of another kind",
+      "kind": "withdrawal",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "invalid"
+    },
+    {
+      "name": "a record of another wallet",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "invalid"
+    },
+    {
+      "name": "stated values that agree",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10.00",
+        "fee": "0.10"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "100000"
+      }
+    },
+    {
+      "name": "stated: a lower fee counts",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "fee": "0.05"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "stated: a higher fee does not",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "fee": "0.40"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.2,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "stated: another recipient than recorded",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "to": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "invalid"
+    },
+    {
+      "name": "stated: another amount than recorded",
+      "kind": "payment",
+      "record": {
+        "version": 1,
+        "id": "tx-1",
+        "kind": "payment",
+        "wallet": "DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy",
+        "network": "mainnet-beta",
+        "recipient_input": "@bob",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "fee": "100000",
+        "setup_fee": "0",
+        "created_at": "2026-12-24T09:00:00Z",
+        "expires_at": "2026-12-26T09:00:00Z"
+      },
+      "stated": {
+        "amount": "9.99"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "invalid"
+    },
+    {
+      "name": "no record",
+      "kind": "payment",
+      "record": null,
+      "stated": {},
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "no_record"
+    },
+    {
+      "name": "no record, amount only",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "amount": "10.00"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "no_record"
+    },
+    {
+      "name": "no record, x402 without the URL",
+      "kind": "x402",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "0.0025"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=1"
+      },
+      "refused": "no_record"
+    },
+    {
+      "name": "no record, stated",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10.00"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "100000"
+      }
+    },
+    {
+      "name": "no record, stated, the largest default fee",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10.00"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.61,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "610000"
+      }
+    },
+    {
+      "name": "no record, stated, above the default fee",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10.00"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.62,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "no record, stated, withdrawal",
+      "kind": "withdrawal",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10.00"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.81,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10000000",
+        "max_fee": "810000"
+      }
+    },
+    {
+      "name": "no record, stated with a fee",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "10.00",
+        "fee": "0.10"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.11,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "no record, stated, another recipient",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "to": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+        "amount": "10.00"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "no record, stated, another amount",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "9"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "mismatch"
+    },
+    {
+      "name": "no record, stated, x402",
+      "kind": "x402",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "0.0025",
+        "url": "https://api.example.com/data?q=1"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 0.01,
+        "fee_usdc": 0.01,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta",
+        "url": "https://api.example.com/data?q=1"
+      },
+      "intent": {
+        "network": "mainnet-beta",
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "2500",
+        "max_fee": "10000"
+      }
+    },
+    {
+      "name": "no record, a name instead of an address",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "to": "@bob",
+        "amount": "10.00"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "invalid"
+    },
+    {
+      "name": "no record, an amount that is none",
+      "kind": "payment",
+      "record": null,
+      "stated": {
+        "to": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount": "ten"
+      },
+      "confirm": {
+        "to_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "amount_usdc": 10,
+        "fee_usdc": 0.1,
+        "total_usdc": 10.1,
+        "network": "mainnet-beta"
+      },
+      "refused": "invalid"
+    }
+  ],
+  "resumes": [
+    {
+      "name": "first confirm",
+      "resumed": false,
+      "now": "2026-12-24T09:02:00Z",
+      "signs": true
+    },
+    {
+      "name": "resumed after 59 seconds",
+      "resumed": true,
+      "now": "2026-12-24T09:02:00Z",
+      "signs": true,
+      "message_at": "2026-12-24T09:01:01Z"
+    },
+    {
+      "name": "resumed after 60 seconds",
+      "resumed": true,
+      "now": "2026-12-24T09:02:00Z",
+      "signs": false,
+      "message_at": "2026-12-24T09:01:00Z"
+    },
+    {
+      "name": "resumed, message in the future",
+      "resumed": true,
+      "now": "2026-12-24T09:02:00Z",
+      "signs": false,
+      "message_at": "2026-12-24T09:03:00Z"
+    },
+    {
+      "name": "resumed, never seen here",
+      "resumed": true,
+      "now": "2026-12-24T09:02:00Z",
+      "signs": false
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -36,7 +37,7 @@ func TestX402PrepareSendsTheOptionsAsset(t *testing.T) {
 	c := New("bw_bot_test", srv.URL)
 
 	if _, err := c.X402Prepare(X402PrepareRequest{URL: "https://api.example/data", PayTo: "payTo", Amount: "10000",
-		Network: "solana", Method: "GET", Asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", Scheme: "exact"}); err != nil {
+		Network: "solana", Method: "GET", Asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", Scheme: "exact"}, "key-1"); err != nil {
 		t.Fatal(err)
 	}
 	got := srv.body
@@ -44,10 +45,13 @@ func TestX402PrepareSendsTheOptionsAsset(t *testing.T) {
 		got["amount"] != "10000" || got["pay_to"] != "payTo" {
 		t.Errorf("request = %v", got)
 	}
+	if key := srv.headers.Get("X-Idempotency-Key"); key != "key-1" {
+		t.Errorf("X-Idempotency-Key = %q", key)
+	}
 
 	// Without an asset or scheme the request is what older CLIs sent.
 	if _, err := c.X402Prepare(X402PrepareRequest{URL: "https://api.example/data", PayTo: "payTo", Amount: "10000",
-		Network: "solana", Method: "GET"}); err != nil {
+		Network: "solana", Method: "GET"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := srv.body["asset"]; ok {
@@ -77,8 +81,8 @@ func TestRequestBodies(t *testing.T) {
 			_, err := c.DKGInit("Bot", "gpt", "o@example.com", map[string]interface{}{"k": "v"})
 			return err
 		}, `{"action":"dkg_init","name":"Bot","agent_model":"gpt","owner_email":"o@example.com","metadata":{"k":"v"}}`},
-		{"dkg_complete", func() error { _, err := c.DKGComplete("s", "a1", "g"); return err },
-			`{"action":"dkg_complete","session_id":"s","agent_public_share":"a1","group_public_key":"g"}`},
+		{"dkg_complete", func() error { _, err := c.DKGComplete("s", "a1", "g", "p"); return err },
+			`{"action":"dkg_complete","session_id":"s","agent_public_share":"a1","group_public_key":"g","agent_share_proof":"p"}`},
 		{"update_name", func() error { _, err := c.UpdateName("N"); return err }, `{"action":"update_name","name":"N"}`},
 		{"update_owner", func() error { _, err := c.UpdateOwner("o@x"); return err }, `{"action":"update_owner","owner_email":"o@x"}`},
 		{"info", func() error { _, err := c.Info(); return err }, `{"action":"info"}`},
@@ -161,10 +165,10 @@ func TestRequestBodies(t *testing.T) {
 		{"wallet_import_key", func() error { _, err := c.ImportWalletKey("e"); return err },
 			`{"action":"wallet_import_key","export_id":"e"}`},
 		{"x402_prepare", func() error {
-			_, err := c.X402Prepare(X402PrepareRequest{URL: "https://a.example", PayTo: "p", Amount: "100", Network: "solana", Method: "POST"})
+			_, err := c.X402Prepare(X402PrepareRequest{URL: "https://a.example", PayTo: "p", Amount: "100", Network: "solana", Method: "POST"}, "")
 			return err
 		}, `{"action":"x402_prepare","url":"https://a.example","pay_to":"p","amount":"100","network":"solana","method":"POST"}`},
-		{"x402_prepare empty", func() error { _, err := c.X402Prepare(X402PrepareRequest{}); return err },
+		{"x402_prepare empty", func() error { _, err := c.X402Prepare(X402PrepareRequest{}, ""); return err },
 			`{"action":"x402_prepare","url":"","pay_to":"","amount":"","network":"","method":""}`},
 		{"x402_confirm", func() error { _, err := c.X402Confirm("f"); return err }, `{"action":"x402_confirm","fetch_id":"f"}`},
 		{"x402_sign_complete", func() error { _, err := c.X402SignComplete("s", "z1"); return err },
@@ -249,5 +253,41 @@ func TestX402Catalog(t *testing.T) {
 	}
 	if fail.path != "/public?action=x402_catalog" {
 		t.Errorf("path = %s", fail.path)
+	}
+}
+
+func TestViewPaylink(t *testing.T) {
+	srv := newCaptureServer(t, `{"success":true,"data":{"request_id":"r-1","amount":5}}`)
+	shown, err := New("bw_bot_test", srv.URL).ViewPaylink("3F2A&x=1")
+	if err != nil || shown["request_id"] != "r-1" {
+		t.Fatalf("ViewPaylink = %v, %v", shown, err)
+	}
+	if srv.path != "/public?action=pay&request_id=3F2A%26x%3D1" {
+		t.Errorf("path = %s", srv.path)
+	}
+	if srv.headers.Get("Authorization") != "" {
+		t.Error("the API key was sent to a call that needs none")
+	}
+}
+
+func TestRepliesAreLimited(t *testing.T) {
+	srv := newCaptureServer(t, `{"success":true,"data":{"x":"`+strings.Repeat("a", maxReply)+`"}}`)
+	if _, err := New("bw_bot_test", srv.URL).Info(); err == nil {
+		t.Error("a reply longer than maxReply was accepted")
+	}
+}
+
+// Whoever builds a client, a key never goes to an address CheckBaseURL refuses.
+func TestNewRefusesAnInsecureURL(t *testing.T) {
+	c := New("bw_bot_test", "http://api.example.invalid/v1")
+	want := CheckBaseURL(c.BaseURL)
+	if want == nil {
+		t.Fatal("CheckBaseURL accepts http")
+	}
+	if _, err := c.Info(); err == nil || err.Error() != want.Error() {
+		t.Errorf("Info = %v, want %v", err, want)
+	}
+	if _, err := c.ViewPaylink("x"); err == nil || err.Error() != want.Error() {
+		t.Errorf("ViewPaylink = %v, want %v", err, want)
 	}
 }

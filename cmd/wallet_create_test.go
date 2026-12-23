@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/botwallet-co/agent-cli/api"
 	"github.com/botwallet-co/agent-cli/config"
 	"github.com/botwallet-co/agent-cli/solana/frost"
 )
@@ -21,18 +22,20 @@ const testAPIKey = "bw_bot_test_only_key"
 type dkgServer struct {
 	t          *testing.T
 	onComplete func(req map[string]interface{}) (int, interface{})
+	// serverPublic, if set, is sent as server_public_share instead of a real one
+	serverPublic []byte
 }
 
 func (d *dkgServer) handle(action string, req map[string]interface{}) (int, interface{}) {
 	switch action {
 	case "dkg_init":
-		share, err := frost.GenerateKeyShare()
-		if err != nil {
-			d.t.Errorf("GenerateKeyShare: %v", err)
+		_, share := newKeyShare(d.t)
+		if d.serverPublic == nil {
+			d.serverPublic = frost.EncodePoint(share.Public)
 		}
 		return apiOK(map[string]interface{}{
 			"session_id":          "session-1",
-			"server_public_share": base64.StdEncoding.EncodeToString(frost.EncodePoint(share.Public)),
+			"server_public_share": base64.StdEncoding.EncodeToString(d.serverPublic),
 		})
 	case "dkg_complete":
 		if d.onComplete != nil {
@@ -108,6 +111,58 @@ func TestWalletCreateSavesKey1BeforeServerCreatesWallet(t *testing.T) {
 	}
 	if strings.Contains(run.stdout, testAPIKey) {
 		t.Error("API key printed to stdout")
+	}
+}
+
+func TestWalletCreateProvesKey1(t *testing.T) {
+	home := t.TempDir()
+	d := &dkgServer{t: t}
+	api := newFakeAPI(t, d.handle)
+	if run := runCLI(t, home, api.URL, nil, "wallet", "create", "--name", "My Bot"); run.exitCode != 0 {
+		t.Fatalf("exit %d\n%s\n%s", run.exitCode, run.stdout, run.stderr)
+	}
+
+	reqs := api.requests("dkg_complete")
+	if len(reqs) != 1 {
+		t.Fatalf("dkg_complete requests = %v", reqs)
+	}
+	field := func(name string) []byte {
+		text, _ := reqs[0][name].(string)
+		raw, err := base64.StdEncoding.DecodeString(text)
+		if err != nil {
+			t.Fatalf("%s = %q: %v", name, text, err)
+		}
+		return raw
+	}
+	agentShare, err := frost.DecodePoint(field("agent_public_share"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverShare, err := frost.DecodePoint(d.serverPublic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !frost.VerifyKeyShareProof(field("agent_share_proof"), "session-1", agentShare, serverShare) {
+		t.Error("agent_share_proof does not verify for this session and these shares")
+	}
+}
+
+func TestWalletCreateRefusesABadServerShare(t *testing.T) {
+	home := t.TempDir()
+	identity := make([]byte, 32)
+	identity[0] = 1
+	d := &dkgServer{t: t, serverPublic: identity}
+	api := newFakeAPI(t, d.handle)
+
+	run := runCLI(t, home, api.URL, nil, "wallet", "create", "--name", "My Bot")
+	if run.exitCode == 0 {
+		t.Fatal("create succeeded with a server share of small order")
+	}
+	if code := run.json(t)["error"]; code != "DKG_ERROR" {
+		t.Errorf("error = %v, want DKG_ERROR", code)
+	}
+	if files := seedFiles(t, home); len(files) != 0 || api.received("dkg_complete") {
+		t.Errorf("went on after a bad server share: seeds %v, calls %v", files, api.called())
 	}
 }
 
@@ -277,6 +332,8 @@ func TestDKGCompleteRefused(t *testing.T) {
 		{"group key mismatch", apiError("DKG_VERIFICATION_FAILED", "Group key mismatch"), true},
 		{"bad input", apiError("VALIDATION_ERROR", "agent_public_share must be 32 bytes"), true},
 		{"key already registered", apiError("VALIDATION_ERROR", "This group key is already registered"), false},
+		{"key already registered, by reason", &api.APIError{Code: "VALIDATION_ERROR", Message: "A wallet with this key exists",
+			Details: map[string]interface{}{"reason": "group_key_already_registered"}}, false},
 		{"server error", apiError("INTERNAL_ERROR", "Failed to create wallet"), false},
 		{"network error", errString("request failed: timeout"), false},
 	}

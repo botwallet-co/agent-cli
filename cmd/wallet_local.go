@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -18,7 +19,8 @@ var walletListCmd = &cobra.Command{
 	Long: `List all wallets stored in your local configuration.
 
 Shows each wallet's local name, server username, and indicates
-which one is the default (used when no --wallet flag is specified).
+which one is the default (used when neither --wallet nor BOTWALLET_WALLET names
+one).
 
 Use 'botwallet wallet use <name>' to switch the default wallet.`,
 	Example: "  botwallet wallet list",
@@ -30,7 +32,7 @@ Use 'botwallet wallet use <name>' to switch the default wallet.`,
 		}
 
 		if len(wallets) == 0 {
-			exitError("NO_WALLETS", "No wallets found", "Run 'botwallet wallet create' to create a wallet", nil)
+			exitNoWallet("NO_WALLETS", "There is no wallet on this computer")
 			return
 		}
 
@@ -55,7 +57,9 @@ var walletUseCmd = &cobra.Command{
 	Short: "Switch default wallet",
 	Long: `Switch the default wallet used for all commands.
 
-The default wallet is used when no --wallet flag is specified.
+The default wallet is used when neither --wallet nor the BOTWALLET_WALLET
+environment variable names one. It is shared by every agent on this computer: an
+agent that shares it with others should name its own wallet instead.
 Use 'botwallet wallet list' to see all available wallets.`,
 	Example: `  botwallet wallet use my-research-wallet
   botwallet wallet use test-wallet`,
@@ -93,6 +97,10 @@ Use 'botwallet wallet list' to see all available wallets.`,
 			return
 		}
 
-		output.FormatWalletUse(localName, wallet.DisplayName, wallet.Username, wallet.PublicKey, alreadyDefault)
+		note := ""
+		if named := os.Getenv(config.WalletEnv); named != "" && named != localName {
+			note = fmt.Sprintf("%s is set to '%s', so commands here keep using that wallet, not the default.", config.WalletEnv, named)
+		}
+		output.FormatWalletUse(localName, wallet.DisplayName, wallet.Username, wallet.PublicKey, alreadyDefault, note)
 	},
 }

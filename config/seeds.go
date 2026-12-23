@@ -22,7 +22,7 @@ import (
 // IMPORTANT: Never prints key share to stdout.
 func saveSeed(dir Dir, localName, seedPhrase, depositAddress string) (string, error) {
 	// Ensure seeds directory exists (0700 = owner only)
-	if err := os.MkdirAll(dir.SeedsDir(), 0700); err != nil {
+	if err := makePrivateDir(dir.SeedsDir()); err != nil {
 		return "", fmt.Errorf("failed to create seeds directory: %w", err)
 	}
 

@@ -2,7 +2,7 @@
 // Botwallet server prepared. Key 1 is only half of the wallet's signing key,
 // so this check is what makes the agent's half an independent approval: the
 // CLI signs a plain USDC payment from this wallet to the recipient and amount
-// the server showed, plus at most the fee it quoted, and nothing else.
+// the agent agreed to, plus at most the fee it was shown, and nothing else.
 //
 // Rules. packages/mcp (src/solana/verify-transaction.ts) and apps/sign
 // (src/lib/verify-transaction.ts) apply the same ones, and all three run the
@@ -43,12 +43,10 @@
 //  5. When frost_sign_init returns message_to_sign, it is byte for byte the
 //     message checked here (the server signs that one).
 //
-// Expected values come from the confirm response. Pay and withdraw give
-// to_address, amount_usdc and fee_usdc in whole cents, and the server moves
-// exactly those. x402 gives amount_usdc rounded up to a cent from the API's
-// base units, so there the payment can be up to 0.009999 USDC below
-// amount_usdc; servers before Oct 2026 also charged their percentage fee on
-// the base units, up to 0.01 USDC above fee_usdc. No fee_usdc means no fee.
+// Expected values are what the agent agreed to when it made the request, not
+// figures of the confirm response (package config, "Agreed transfers"): the
+// recipient's address, the exact amount in base units, and the fee the confirm
+// response shows, which is at most the one agreed to. No fee_usdc means no fee.
 // "network" picks the USDC mint (mainnet-beta or devnet; anything else is
 // refused).
 package txcheck
@@ -58,7 +56,7 @@ import (
 	"fmt"
 	"strings"
 
-	solanago "github.com/gagliardetto/solana-go"
+	"github.com/botwallet-co/agent-cli/solana"
 )
 
 // Instruction tags and limits this package accepts.
@@ -70,24 +68,24 @@ const (
 
 // Expectation is what the message must do.
 type Expectation struct {
-	Wallet    solanago.PublicKey // this wallet: the authority of every transfer
-	Mint      solanago.PublicKey // USDC mint of the cluster
-	Recipient solanago.PublicKey // wallet (owner) address that receives the payment
-	MinAmount uint64             // payment amount range, in base units; MinAmount > 0
+	Wallet    solana.PublicKey // this wallet: the authority of every transfer
+	Mint      solana.PublicKey // USDC mint of the cluster
+	Recipient solana.PublicKey // wallet (owner) address that receives the payment
+	MinAmount uint64           // payment amount range, in base units; MinAmount > 0
 	MaxAmount uint64
 	MaxFee    uint64 // largest platform fee, in base units
 }
 
 // Transfer is one USDC transfer out of this wallet.
 type Transfer struct {
-	Source      solanago.PublicKey
-	Destination solanago.PublicKey
+	Source      solana.PublicKey
+	Destination solana.PublicKey
 	Amount      uint64 // base units
 }
 
 // Checked is what a message that passed Verify does.
 type Checked struct {
-	FeePayer solanago.PublicKey
+	FeePayer solana.PublicKey
 	Payment  Transfer
 	Fee      *Transfer // nil when there is no fee transfer
 }
@@ -129,10 +127,10 @@ func Verify(message []byte, exp Expectation) (*Checked, error) {
 	}
 
 	var transfers []Transfer
-	var created []solanago.PublicKey
+	var created []solana.PublicKey
 	for _, ix := range m.instructions {
 		switch program := m.program(ix); program {
-		case solanago.SPLAssociatedTokenAccountProgramID:
+		case solana.AssociatedTokenProgramID:
 			account, err := checkCreateAccount(m, ix, exp)
 			if err != nil {
 				return nil, err
@@ -140,7 +138,7 @@ func Verify(message []byte, exp Expectation) (*Checked, error) {
 			if created = append(created, account); len(created) > maxAccountCreations {
 				return nil, Refuse("the transaction creates more than %d token accounts", maxAccountCreations)
 			}
-		case solanago.TokenProgramID:
+		case solana.TokenProgramID:
 			t, err := decodeTransfer(m, ix, exp.Wallet)
 			if err != nil {
 				return nil, err
@@ -160,7 +158,7 @@ func Verify(message []byte, exp Expectation) (*Checked, error) {
 	}
 
 	payment := transfers[0]
-	ata, _, err := solanago.FindAssociatedTokenAddress(exp.Recipient, exp.Mint)
+	ata, err := solana.AssociatedTokenAddress(exp.Recipient, exp.Mint)
 	if err != nil || payment.Destination != ata {
 		return nil, Refuse("the payment goes to token account %s, which is not the USDC account of %s", payment.Destination, exp.Recipient)
 	}
@@ -193,8 +191,8 @@ func Verify(message []byte, exp Expectation) (*Checked, error) {
 
 // checkCreateAccount allows an associated token account creation for USDC
 // that the network fee payer pays for. It returns the account created.
-func checkCreateAccount(m *message, ix instruction, exp Expectation) (solanago.PublicKey, error) {
-	var none solanago.PublicKey
+func checkCreateAccount(m *message, ix instruction, exp Expectation) (solana.PublicKey, error) {
+	var none solana.PublicKey
 	if len(ix.data) > 1 || (len(ix.data) == 1 && ix.data[0] > 1) {
 		return none, Refuse("the transaction has a token account instruction other than create")
 	}
@@ -208,13 +206,13 @@ func checkCreateAccount(m *message, ix instruction, exp Expectation) (solanago.P
 	if accountMint != exp.Mint {
 		return none, Refuse("the transaction creates a token account for %s, not for USDC", accountMint)
 	}
-	if m.account(ix, 4) != solanago.SystemProgramID || m.account(ix, 5) != solanago.TokenProgramID {
+	if m.account(ix, 4) != solana.SystemProgramID || m.account(ix, 5) != solana.TokenProgramID {
 		return none, Refuse("a token account creation in the transaction names the wrong programs")
 	}
 	if owner == exp.Wallet {
 		return none, Refuse("the transaction creates a token account for this wallet")
 	}
-	ata, _, err := solanago.FindAssociatedTokenAddress(owner, exp.Mint)
+	ata, err := solana.AssociatedTokenAddress(owner, exp.Mint)
 	if err != nil || ata != account {
 		return none, Refuse("the transaction creates token account %s, which is not the USDC account of %s", account, owner)
 	}
@@ -222,7 +220,7 @@ func checkCreateAccount(m *message, ix instruction, exp Expectation) (solanago.P
 }
 
 // decodeTransfer reads a Transfer that wallet authorizes.
-func decodeTransfer(m *message, ix instruction, wallet solanago.PublicKey) (Transfer, error) {
+func decodeTransfer(m *message, ix instruction, wallet solana.PublicKey) (Transfer, error) {
 	var t Transfer
 	if len(ix.data) != 9 || ix.data[0] != tokenTransfer || len(ix.accounts) != 3 {
 		tag := -1
@@ -242,7 +240,7 @@ func decodeTransfer(m *message, ix instruction, wallet solanago.PublicKey) (Tran
 }
 
 // paysInto reports whether one of transfers goes to account.
-func paysInto(transfers []Transfer, account solanago.PublicKey) bool {
+func paysInto(transfers []Transfer, account solana.PublicKey) bool {
 	for _, t := range transfers {
 		if t.Destination == account {
 			return true

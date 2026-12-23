@@ -50,6 +50,8 @@ func drawBox(s boxStyle, title string, content string) {
 		return
 	}
 
+	title, content = cleanLine(title), cleanText(content)
+
 	const maxWidth = 56 // Content width (box is +4 for borders)
 
 	lines := strings.Split(content, "\n")
@@ -122,8 +124,8 @@ func KeyValue(key string, value interface{}) {
 	if !humanOutput {
 		return
 	}
-	styleLabel.Printf("  %s: ", key)
-	fmt.Printf("%v\n", value)
+	styleLabel.Printf("  %s: ", cleanLine(key))
+	fmt.Println(cleanLine(fmt.Sprint(value)))
 }
 
 // KeyValueHighlight prints a key-value pair with highlighted value (human mode only)
@@ -131,8 +133,8 @@ func KeyValueHighlight(key string, value interface{}) {
 	if !humanOutput {
 		return
 	}
-	styleLabel.Printf("  %s: ", key)
-	styleHighlight.Printf("%v\n", value)
+	styleLabel.Printf("  %s: ", cleanLine(key))
+	styleHighlight.Println(cleanLine(fmt.Sprint(value)))
 }
 
 // KeyValueMoney prints a key-value pair with money formatting (human mode only)
@@ -140,7 +142,7 @@ func KeyValueMoney(key string, amount float64) {
 	if !humanOutput {
 		return
 	}
-	styleLabel.Printf("  %s: ", key)
+	styleLabel.Printf("  %s: ", cleanLine(key))
 	styleMoney.Printf("$%.2f\n", amount)
 }
 
@@ -149,8 +151,8 @@ func KeyValueURL(key string, url string) {
 	if !humanOutput {
 		return
 	}
-	styleLabel.Printf("  %s: ", key)
-	styleURL.Printf("%s\n", url)
+	styleLabel.Printf("  %s: ", cleanLine(key))
+	styleURL.Println(cleanLine(url))
 }
 
 // =============================================================================
@@ -163,7 +165,7 @@ func Section(title string) {
 		return
 	}
 	fmt.Println()
-	styleBold.Printf("── %s ", title)
+	styleBold.Printf("── %s ", cleanLine(title))
 	rule := 50 - len(title)
 	if rule < 2 {
 		rule = 2 // a long title still gets a short rule
@@ -187,6 +189,15 @@ func Table(headers []string, rows []TableRow) {
 	if !humanOutput {
 		return
 	}
+
+	clean := make([]TableRow, len(rows))
+	for r, row := range rows {
+		clean[r] = TableRow{Columns: make([]string, len(row.Columns)), Colors: row.Colors}
+		for i, col := range row.Columns {
+			clean[r].Columns[i] = cleanLine(col)
+		}
+	}
+	rows = clean
 
 	// Calculate column widths
 	widths := make([]int, len(headers))

@@ -19,7 +19,7 @@ import (
 //	→ API returns SIGNED amounts. CLI trusts the sign directly.
 func FormatTransactions(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrusted(data, "transactions[].counterparty", "transactions[].description"))
 		return
 	}
 
@@ -221,7 +221,7 @@ func FormatLimits(data map[string]interface{}) {
 // API returns: { pending: [{ approval_id, type, amount, recipient, note, triggered_by, created_at, expires_at }], count }
 func FormatPendingApprovals(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrusted(data, "pending[].recipient", "pending[].note"))
 		return
 	}
 
@@ -284,7 +284,7 @@ func FormatPendingApprovals(data map[string]interface{}) {
 // FormatEvents formats the events list response.
 func FormatEvents(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrusted(data, "events[].title", "events[].message", "events[].metadata"))
 		return
 	}
 
@@ -370,7 +370,7 @@ func FormatMarkRead(data map[string]interface{}) {
 // Designed for agents polling for human decisions.
 func FormatApprovalStatus(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrusted(data, "recipient", "note"))
 		return
 	}
 

@@ -16,9 +16,15 @@ import (
 
 // FormatX402Fetch formats the Step 1 probe result from the server.
 // Shows price, status, fetch_id, and next steps — mirrors FormatPayInitiated.
+// A pending one was confirmed before without being signed, so it can be
+// confirmed again: the probe command reports no other pending payment.
 func FormatX402Fetch(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(initiatedForAgent("API payment", data))
+		out := initiatedForAgent("API payment", data)
+		if getString(data, "status") == "pending" {
+			out["ready_to_confirm"] = true
+		}
+		JSON(out)
 		return
 	}
 
@@ -50,6 +56,7 @@ func FormatX402Fetch(data map[string]interface{}) {
 	fee := getFloat(data, "fee_usdc")
 	if fee > 0 {
 		KeyValueMoney("Fee", fee)
+		feeBreakdownSublines(data)
 	}
 	total := getFloat(data, "total_usdc")
 	if total > 0 {
@@ -69,7 +76,7 @@ func FormatX402Fetch(data map[string]interface{}) {
 	fmt.Println()
 
 	switch status {
-	case "pre_approved":
+	case "pre_approved", "approved", "pending":
 		Section("Next Step")
 		InfoMsg("Ready to fetch! Run:")
 		fmt.Printf("  botwallet x402 fetch confirm %s\n", fetchID)
@@ -97,6 +104,17 @@ func FormatX402Fetch(data map[string]interface{}) {
 			InfoMsg("%s", msg)
 		}
 	}
+
+	if note := getString(data, "confirm_note"); note != "" {
+		fmt.Println()
+		InfoMsg("%s", note)
+	}
+
+	if cancel := getString(data, "cancel_command"); cancel != "" {
+		fmt.Println()
+		InfoMsg("The price counts against your spending limits until you pay, cancel it or it expires.")
+		fmt.Printf("  %s\n", cancel)
+	}
 }
 
 // FormatX402Free formats the answer of an API that asked for no payment
@@ -104,7 +122,7 @@ func FormatX402Fetch(data map[string]interface{}) {
 // body is the response body as received.
 func FormatX402Free(result map[string]interface{}, body string) {
 	if !humanOutput {
-		JSON(result)
+		JSON(withUntrusted(result, "response", "response_text", "content_type"))
 		return
 	}
 
@@ -118,7 +136,16 @@ func FormatX402Free(result map[string]interface{}, body string) {
 	KeyValue("Status", statusCode)
 	if body != "" {
 		fmt.Println()
-		fmt.Println(body)
+		fmt.Println(cleanText(body))
+	}
+	printTruncated(result)
+}
+
+// printTruncated says that an API's answer was cut short.
+func printTruncated(result map[string]interface{}) {
+	if getBool(result, "truncated") {
+		fmt.Println()
+		WarningMsg("The API's answer is incomplete: only the first %v bytes are shown", result["truncated_after_bytes"])
 	}
 }
 
@@ -126,14 +153,14 @@ func FormatX402Free(result map[string]interface{}, body string) {
 // pay (x402 fetch). available_networks in result is a []string.
 func FormatX402Incompatible(result map[string]interface{}) {
 	if !humanOutput {
-		JSON(result)
+		JSON(withUntrusted(result, "options", "available_networks"))
 		return
 	}
 
 	networks, _ := result["available_networks"].([]string)
-	WarningMsg("API requires payment but offers no option to pay in USDC on Solana")
+	WarningMsg("API requires payment, but Botwallet can't pay it")
+	KeyValue("Reason", getString(result, "reason"))
 	KeyValue("Available networks", strings.Join(networks, ", "))
-	Tip("Botwallet pays in USDC on Solana only.")
 }
 
 // X402ConfirmSummary shows, before Key 1 signs, the API payment that x402
@@ -145,29 +172,32 @@ func X402ConfirmSummary(confirm map[string]interface{}) {
 }
 
 // FormatX402PaidError formats an API that answered with an error after the
-// payment was sent (x402 fetch confirm). response_status in result is an
-// int, and body is the response body as received. location is where a
-// redirect pointed ("" for none): the paid request follows no redirects.
-func FormatX402PaidError(result map[string]interface{}, body, location string) {
+// payment was sent (x402 fetch confirm), as the error X402_PAID_ERROR with
+// result as its details. response_status in result is an int, and body is the
+// response body as received. location is where a redirect pointed ("" for
+// none): the paid request follows no redirects.
+func FormatX402PaidError(message, howToFix string, result map[string]interface{}, body, location string) {
 	if !humanOutput {
-		JSON(result)
+		PrintError("X402_PAID_ERROR", message, howToFix,
+			withUntrusted(result, "response_body", "location", "payment_response"))
 		return
 	}
 
-	status, _ := result["response_status"].(int)
-	ErrorMsg("API returned error %d after payment was sent", status)
+	PrintError("X402_PAID_ERROR", message, howToFix, nil)
 	if location != "" {
 		WarningMsg("It redirected to %s. The paid request is not sent on to another address.", location)
 	}
 	if body != "" {
-		fmt.Println(body)
+		fmt.Println()
+		fmt.Println(cleanText(body))
 	}
+	printTruncated(result)
 }
 
 // FormatX402FetchConfirm formats a successful x402 fetch with payment.
 func FormatX402FetchConfirm(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrusted(data, "response", "response_text", "content_type", "payment_response"))
 		return
 	}
 
@@ -193,15 +223,16 @@ func FormatX402FetchConfirm(data map[string]interface{}) {
 	// Print the response data: the API was paid for it, so it is shown
 	// whatever its shape (an object, a list, a number, or text that only
 	// claimed to be JSON).
-	if respText := getString(data, "response_text"); respText != "" {
+	if respText := getText(data, "response_text"); respText != "" {
 		fmt.Println(respText)
 	} else if resp := data["response"]; resp != nil {
 		if text, ok := resp.(string); ok {
-			fmt.Println(text)
+			fmt.Println(cleanText(text))
 		} else {
 			JSON(resp)
 		}
 	}
+	printTruncated(data)
 }
 
 // FormatX402Discover formats the output of the x402 discover command.
@@ -219,7 +250,7 @@ func FormatX402Discover(items []x402.DiscoveredResource, totalOnServer int, quer
 				"network":           network,
 				"solana_compatible": x402.HasSolanaOption(&item),
 				"last_updated":      item.LastUpdated,
-				"next_step":         "botwallet x402 fetch " + item.Resource,
+				"next_step":         X402FetchCommand("", item.Resource),
 			}
 			if item.Metadata != nil {
 				entry["metadata"] = item.Metadata
@@ -247,7 +278,7 @@ func FormatX402Discover(items []x402.DiscoveredResource, totalOnServer int, quer
 		if (offset + limit) < totalOnServer {
 			out["next_page"] = fmt.Sprintf("botwallet x402 discover --bazaar --offset %d", offset+limit)
 		}
-		JSON(out)
+		JSON(withUntrusted(out, "results[].url", "results[].description", "results[].metadata"))
 		return
 	}
 
@@ -323,7 +354,7 @@ func FormatX402Catalog(entries []api.X402CatalogEntry, query string) {
 				"price_usdc":  e.PriceUSDC,
 				"network":     e.Network,
 				"category":    e.Category,
-				"next_step":   x402FetchHint(e.Method, e.URL),
+				"next_step":   X402FetchCommand(e.Method, e.URL),
 			}
 			if e.Metadata != nil {
 				entry["metadata"] = e.Metadata
@@ -338,7 +369,7 @@ func FormatX402Catalog(entries []api.X402CatalogEntry, query string) {
 			out["query"] = query
 		}
 		out["tip"] = "Use 'botwallet x402 fetch <url>' to probe any API"
-		JSON(out)
+		JSON(withUntrusted(out, "results[].name", "results[].description", "results[].metadata"))
 		return
 	}
 
@@ -351,7 +382,7 @@ func FormatX402Catalog(entries []api.X402CatalogEntry, query string) {
 		return
 	}
 
-	Section("x402 Catalog — Verified Solana APIs")
+	Section("x402 Catalog — Paid APIs on Solana")
 
 	if query != "" {
 		KeyValue("Search", query)
@@ -377,17 +408,10 @@ func FormatX402Catalog(entries []api.X402CatalogEntry, query string) {
 
 	fmt.Println()
 	for _, e := range entries {
-		fmt.Printf("  %s%s%s\n", styleBold.Sprint(e.Name), "  →  ", styleInfo.Sprint(e.URL))
+		fmt.Printf("  %s%s%s\n", styleBold.Sprint(cleanLine(e.Name)), "  →  ", styleInfo.Sprint(cleanLine(e.URL)))
 	}
 
 	fmt.Println()
 	Tip("Probe an API: botwallet x402 fetch <url>")
 	Tip("Search the full Bazaar: botwallet x402 discover --bazaar")
-}
-
-func x402FetchHint(method, url string) string {
-	if method == "" || strings.EqualFold(method, "GET") {
-		return "botwallet x402 fetch " + url
-	}
-	return "botwallet x402 fetch --method " + strings.ToUpper(method) + " " + url
 }

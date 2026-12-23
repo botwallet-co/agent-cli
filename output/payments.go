@@ -37,7 +37,7 @@ func feeBreakdownSublines(data map[string]interface{}) {
 // FormatPaySuccess formats a successful payment
 func FormatPaySuccess(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrustedName(data))
 		return
 	}
 
@@ -93,7 +93,7 @@ func FormatPaySuccess(data map[string]interface{}) {
 func FormatPayInitiated(data map[string]interface{}) {
 	// For JSON output (default for bots), add ready_to_confirm and agent_hint
 	if !humanOutput {
-		JSON(initiatedForAgent("payment", data))
+		JSON(withUntrustedName(initiatedForAgent("payment", data)))
 		return
 	}
 
@@ -240,7 +240,8 @@ func confirmSummary(title string, confirm map[string]interface{}, withNetwork bo
 // API returns: { payments: [{ transaction_id, reference, status, amount, fee, to, description, created_at, ... }], total, has_more }
 func FormatPaymentsList(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrusted(data, "payments[].to", "payments[].to_name", "payments[].description",
+			"payment.to", "payment.to_name", "payment.description"))
 		return
 	}
 
@@ -412,10 +413,11 @@ func FormatPaymentCancelled(data map[string]interface{}) {
 }
 
 // FormatLookup formats a lookup result.
-// API returns: { found, username, name, type } or { found: false, username, suggestion }
+// API returns: { found, username, name, type }, for an account that can't be
+// paid also { can_receive_payments: false, note }, or { found: false, username, suggestion }
 func FormatLookup(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrusted(data, "name"))
 		return
 	}
 
@@ -431,6 +433,18 @@ func FormatLookup(data map[string]interface{}) {
 		}
 		if recipientType != "" {
 			KeyValue("Type", recipientType)
+		}
+		if canReceive, given := data["can_receive_payments"].(bool); recipientType == "merchant" || (given && !canReceive) {
+			note := getString(data, "note")
+			if note == "" {
+				note = "This account can't be paid yet."
+				if recipientType == "merchant" {
+					note = "Merchant accounts can't be paid yet."
+				}
+			}
+			fmt.Println()
+			WarningMsg("%s", note)
+			return
 		}
 		Tip("Use 'botwallet pay @%s <amount>' to send money.", username)
 	} else {
@@ -450,7 +464,7 @@ func FormatLookup(data map[string]interface{}) {
 // FormatCanIAfford formats a can-i-afford check result
 func FormatCanIAfford(data map[string]interface{}) {
 	if !humanOutput {
-		JSON(data)
+		JSON(withUntrustedName(affordForAgent(data)))
 		return
 	}
 
@@ -467,7 +481,14 @@ func FormatCanIAfford(data map[string]interface{}) {
 		KeyValueMoney("Total", getFloat(data, "total_usdc", "total"))
 		KeyValueMoney("Balance After", getFloat(data, "balance_after_usdc", "balance_after"))
 
-		Tip("Use 'botwallet pay @%s %.2f' to complete the payment.", getString(data, "to"), getFloat(data, "amount_usdc", "amount"))
+		Tip("Use '%s' to complete the payment.", payCommand(data))
+	} else if getString(data, "reason") == "needs_approval" {
+		SuccessMsg(needsApprovalText)
+		if msg := getString(data, "owner_message", "message"); msg != "" {
+			fmt.Println()
+			InfoMsg("%s", msg)
+		}
+		Tip("Use '%s' to ask your owner to approve it.", payCommand(data))
 	} else {
 		reason := getString(data, "reason")
 		ErrorMsg("Cannot afford this payment: %s", reason)

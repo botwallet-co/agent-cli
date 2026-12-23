@@ -83,10 +83,10 @@ func humanCases() []humanCase {
 		{"pay cancel", []string{"pay", "cancel", reqID}, map[string]interface{}{
 			"transaction_id": reqID, "previous_status": "pre_approved", "amount_usdc": 10.0}},
 		{"pay cancel fallback amount", []string{"pay", "cancel", reqID}, map[string]interface{}{"amount": 2.0}},
-		{"wallet owner found", []string{"wallet", "owner", "boss@example.com"}, map[string]interface{}{
-			"pledged_to": "boss@example.com", "owner_found": true, "claim_url": "https://app.botwallet.co/claim/abc",
-			"claim_code": "ABC123"}},
-		{"wallet owner new", []string{"wallet", "owner", "boss@example.com"}, map[string]interface{}{
+		{"wallet owner", []string{"wallet", "owner", "boss@example.com"}, map[string]interface{}{
+			"pledged_to": "boss@example.com", "owner_found": false, "claim_url": "https://app.botwallet.co/claim/abc",
+			"claim_code": "ABC123", "message": "Wallet now pledged to boss@example.com. They see it in the Botwallet dashboard once they sign in with that address. Claim code: ABC123"}},
+		{"wallet owner without a message", []string{"wallet", "owner", "boss@example.com"}, map[string]interface{}{
 			"pledged_to": "boss@example.com", "owner_found": false}},
 		{"wallet rename", []string{"wallet", "rename", "Research Budget"}, map[string]interface{}{
 			"name": "Research Budget", "username": "orion-1234"}},

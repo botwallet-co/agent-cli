@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/botwallet-co/agent-cli/config"
 	"github.com/botwallet-co/agent-cli/output"
 	"github.com/botwallet-co/agent-cli/solana"
 )
@@ -25,6 +26,8 @@ STEP 2: After your owner approves, run:
         botwallet withdraw confirm <withdrawal_id>
         Signs the transaction locally (FROST) and submits to Solana.
 
+` + withdrawalFeesText + `
+
 Use the recipient's wallet address, not a USDC token account address:
 USDC sent to a token account address may be lost.
 
@@ -41,13 +44,17 @@ Subcommands:
 	Run:  runWithdrawDefault,
 }
 
+// withdrawalFeesText states what a withdrawal costs (see paymentFeesText).
+const withdrawalFeesText = `Fee: 3% of the amount, on top of the amount. Withdrawing to an address that has
+no USDC account yet adds ` + accountSetupFee + ` once.`
+
 func runWithdrawDefault(cmd *cobra.Command, args []string) {
 	if len(args) < 2 {
 		_ = cmd.Help()
 		return
 	}
 
-	client := authedClient()
+	wallet, client := authedWallet()
 
 	amountCents, ok := parseAmountArg(args[0], "50.00")
 	if !ok {
@@ -72,15 +79,23 @@ func runWithdrawDefault(cmd *cobra.Command, args []string) {
 		return
 	}
 
+	rememberAgreement(askedTransfer{
+		kind: config.AgreedWithdrawal, typed: toAddress, recipient: toAddress,
+		amount: config.BaseUnits(amountCents) * centUnits,
+	}, wallet, result)
+	nameActingWallet(result, wallet)
+
 	output.FormatWithdraw(result)
 }
 
 func init() {
-	withdrawCmd.Flags().StringVar(&withdrawIdempotencyKey, "idempotency-key", "", "Idempotency key to prevent duplicate withdrawals")
+	withdrawCmd.Flags().StringVar(&withdrawIdempotencyKey, "idempotency-key", "", "Never withdraws twice: choose it before the first call, and use the same one when you retry")
 	withdrawCmd.Flags().StringVar(&withdrawReason, "reason", "", "Reason for the withdrawal (required)")
 
 	withdrawCmd.SetFlagErrorFunc(negativeAmountFlagError("botwallet withdraw 50.00 <address> --reason \"...\""))
 }
+
+var withdrawStated statedTransfer
 
 var withdrawConfirmCmd = &cobra.Command{
 	Use:   "confirm <withdrawal_id>",
@@ -88,14 +103,22 @@ var withdrawConfirmCmd = &cobra.Command{
 	Long: `Sign and submit a previously approved withdrawal.
 
 This command:
-1. Retrieves the approved withdrawal from the server
-2. Builds the Solana withdrawal transaction
+1. Looks up what you agreed to when you ran 'botwallet withdraw' on this computer
+2. Retrieves the withdrawal transaction from the server and checks that it
+   pays that address that amount, for at most the fee you were shown. If
+   not, it stops and nothing is signed
 3. Performs FROST threshold signing (agent + server cooperate)
 4. Server submits to Solana blockchain
 
+` + withdrawalFeesText + `
+
+If the withdrawal was requested on another computer or by an older version,
+there is no record here. State what you agreed to, from your own notes, with
+--expect-to and --expect-amount, or make a new request.
+
 Only works for withdrawals with status APPROVED (owner has approved).
 Withdrawals expire after 48 hours.`,
-	Example: `  botwallet withdraw confirm abc12345-6789-...
+	Example: `  botwallet withdraw confirm 3f6c1a2e-9b4d-4e8f-a1c2-7d5e9f0b1a23
 
   # Full flow:
   botwallet withdraw 50.00 <address> --reason "..."  # Step 1
@@ -107,6 +130,7 @@ Withdrawals expire after 48 hours.`,
 
 		withdrawalID := args[0]
 		target := withdrawalTarget(withdrawalID)
+		target.wallet = wallet
 
 		// Load Key 1 first: if it is missing or belongs to another wallet,
 		// stop before the server starts processing the withdrawal.
@@ -115,6 +139,9 @@ Withdrawals expire after 48 hours.`,
 			exitSigningError(err, target)
 			return
 		}
+
+		target.stated = !withdrawStated.empty()
+		agreed := requireAgreement(config.AgreedWithdrawal, target, withdrawStated, signer)
 
 		if output.IsHumanOutput() {
 			output.InfoMsg("Retrieving withdrawal %s...", withdrawalID)
@@ -135,7 +162,7 @@ Withdrawals expire after 48 hours.`,
 
 		output.WithdrawalConfirmSummary(confirmResult)
 
-		intent, err := exactTransferIntent(confirmResult)
+		intent, err := agreed.intent(confirmResult)
 		if err != nil {
 			exitSigningError(err, target)
 			return
@@ -147,6 +174,8 @@ Withdrawals expire after 48 hours.`,
 			return
 		}
 
+		agreed.forget()
+		nameActingWallet(submitResult, wallet)
 		output.FormatWithdrawSuccess(submitResult)
 	},
 }
@@ -183,6 +212,7 @@ Shows whether the withdrawal is:
 const invalidAddressHowToFix = "A Solana address is 32-44 base58 characters (no 0, O, I or l) that decode to 32 bytes. Use the recipient's wallet address, not a token account address"
 
 func init() {
+	withdrawStated.addFlags(withdrawConfirmCmd, false)
 	withdrawCmd.AddCommand(withdrawConfirmCmd)
 	withdrawCmd.AddCommand(withdrawGetCmd)
 }

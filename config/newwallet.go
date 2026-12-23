@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -16,23 +17,39 @@ import (
 
 // SavedWallet describes a wallet just added to the local config.
 type SavedWallet struct {
-	LocalName       string // key in config.json; carries a -N suffix if the requested name was taken
-	SeedPath        string // absolute path of the Key 1 file
-	PreviousDefault string // previous default wallet ("" if this is the first)
-	TotalWallets    int    // number of wallets after adding
+	LocalName    string // key in config.json; carries a -N suffix if the requested name was taken
+	SeedPath     string // absolute path of the Key 1 file
+	Default      string // the default wallet after adding: this one only if there was none
+	TotalWallets int    // number of wallets after adding
+
+	// Existing is the entry AddWalletWithInfo found for the same wallet, as it is
+	// stored; nil when the wallet was added
+	Existing *WalletEntry
 }
 
-// AddWalletWithInfo saves Key 1 and adds the wallet to config.json as the
-// default, under the first free local name derived from name (name, name-2,
-// name-3, ...). It never replaces another wallet's seed file. If config.json
-// cannot be updated, the seed file is kept and the error names it: it may be
-// the only copy of Key 1.
+// AddWalletWithInfo saves Key 1 and adds the wallet to config.json, under the
+// first free local name derived from name (name, name-2, name-3, ...). It
+// becomes the default only if there is none (see registerWalletLocked). It
+// never replaces another wallet's seed file. If config.json cannot be updated,
+// the seed file is kept and the error names it: it may be the only copy of
+// Key 1.
+//
+// A wallet that already has an entry, with this address and these words in its
+// seed file, is not added again: saved.Existing is that entry, and nothing is
+// written. Its API key can differ from apiKey, and is kept: which one is
+// current is for the caller to find out.
 func AddWalletWithInfo(name, username, displayName, apiKey, publicKey, seedPhrase string) (SavedWallet, error) {
 	var saved SavedWallet
 	err := withConfigLock(func(dir Dir) error {
 		cfg, err := loadConfigFrom(dir)
 		if err != nil {
 			return err
+		}
+		if existing := findSameWallet(dir, cfg, publicKey, seedPhrase); existing != "" {
+			entry := cfg.Wallets[existing]
+			saved = SavedWallet{LocalName: existing, SeedPath: walletSeedPath(dir, existing, entry),
+				Default: cfg.DefaultWallet, TotalWallets: len(cfg.Wallets), Existing: &entry}
+			return nil
 		}
 		localName, seedPath, err := saveNewSeedLocked(dir, cfg, name, seedPhrase, publicKey)
 		if err != nil {
@@ -48,9 +65,33 @@ func AddWalletWithInfo(name, username, displayName, apiKey, publicKey, seedPhras
 	return saved, err
 }
 
+// findSameWallet returns the name of the entry for the wallet at publicKey whose
+// seed file holds seedPhrase, or "". With several, it is the default wallet, or
+// else the first by name. An entry whose seed file is missing or holds other
+// words can't sign for the wallet, so it does not count.
+func findSameWallet(dir Dir, cfg *Config, publicKey, seedPhrase string) string {
+	if publicKey == "" {
+		return ""
+	}
+	words := strings.Join(strings.Fields(seedPhrase), " ")
+	found := ""
+	for name, entry := range cfg.Wallets {
+		if entry.PublicKey != publicKey || (found != "" && name != cfg.DefaultWallet && (found == cfg.DefaultWallet || found < name)) {
+			continue
+		}
+		if stored, err := LoadSeedFromPath(walletSeedPath(dir, name, entry)); err == nil && stored == words {
+			found = name
+		}
+	}
+	return found
+}
+
 // saveNewSeedLocked writes Key 1 under the first free local name derived
 // from name. The caller holds the config lock and passes the loaded config.
 func saveNewSeedLocked(dir Dir, cfg *Config, name, seedPhrase, depositAddress string) (localName, seedPath string, err error) {
+	if err := cfg.checkWritable(); err != nil {
+		return "", "", err
+	}
 	// Writers that don't take the lock (older CLI or MCP versions) can claim
 	// a name between the check and the write; O_EXCL catches that, and the
 	// next free name is tried.
@@ -69,9 +110,13 @@ func saveNewSeedLocked(dir Dir, cfg *Config, name, seedPhrase, depositAddress st
 }
 
 // registerWalletLocked adds a wallet whose seed file is seeds/<localName>.seed
-// to cfg, makes it the default and saves cfg. The caller holds the config
-// lock. If localName is already a config entry, the next free name is used
-// for the entry; seed_file still points at the wallet's own seed file.
+// to cfg and saves cfg. The caller holds the config lock. If localName is
+// already a config entry, the next free name is used for the entry; seed_file
+// still points at the wallet's own seed file.
+//
+// A default wallet that exists stays the default: other agents on this
+// computer may use it without naming it, and would otherwise pay from the new
+// wallet from now on.
 func registerWalletLocked(dir Dir, cfg *Config, localName, username, displayName, apiKey, publicKey string) (SavedWallet, error) {
 	seedFile := "seeds/" + sanitizeFilename(localName) + ".seed"
 	key := localName
@@ -88,12 +133,9 @@ func registerWalletLocked(dir Dir, cfg *Config, localName, username, displayName
 		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
 	}
 
-	// Always set the newly registered wallet as default
-	previousDefault := cfg.DefaultWallet
-	if previousDefault == key {
-		previousDefault = ""
+	if _, exists := cfg.Wallets[cfg.DefaultWallet]; !exists {
+		cfg.DefaultWallet = key
 	}
-	cfg.DefaultWallet = key
 
 	if err := saveConfig(dir, cfg); err != nil {
 		// Never delete the seed file here: it may be the only copy of Key 1.
@@ -101,10 +143,10 @@ func registerWalletLocked(dir Dir, cfg *Config, localName, username, displayName
 	}
 
 	return SavedWallet{
-		LocalName:       key,
-		SeedPath:        filepath.Join(string(dir), filepath.FromSlash(seedFile)),
-		PreviousDefault: previousDefault,
-		TotalWallets:    len(cfg.Wallets),
+		LocalName:    key,
+		SeedPath:     filepath.Join(string(dir), filepath.FromSlash(seedFile)),
+		Default:      cfg.DefaultWallet,
+		TotalWallets: len(cfg.Wallets),
 	}, nil
 }
 
@@ -123,16 +165,19 @@ func registerWalletLocked(dir Dir, cfg *Config, localName, username, displayName
 // fails, SavePendingWallet keeps the API key in a separate file.
 
 // PrepareNewWallet checks, before a wallet is created on the server, that its
-// keys can be stored here: config.json must be readable (or absent) and the
-// config and seeds folders writable. Failing now costs nothing; failing after
+// keys can be stored here: config.json must be readable (or absent) and in a
+// format this CLI writes, and the config and seeds folders writable. Failing now costs nothing; failing after
 // the server created the wallet leaves a wallet without its Key 1.
 func PrepareNewWallet() error {
-	_, dir, err := loadConfig()
+	cfg, dir, err := loadConfig()
 	if err != nil {
 		return err
 	}
+	if err := cfg.checkWritable(); err != nil {
+		return err
+	}
 	for _, d := range []string{string(dir), dir.SeedsDir()} {
-		if err := os.MkdirAll(d, 0700); err != nil {
+		if err := makePrivateDir(d); err != nil {
 			return fmt.Errorf("cannot create %s: %w", d, err)
 		}
 		f, err := os.CreateTemp(d, ".write-test-*")
@@ -162,19 +207,52 @@ func SaveNewSeed(name, seedPhrase, depositAddress string) (localName, seedPath s
 }
 
 // RegisterWallet adds a wallet whose Key 1 was saved by SaveNewSeed to
-// config.json and makes it the default. If localName became a config entry
-// in the meantime, the entry gets the next free name (see SavedWallet).
+// config.json, as the default if there is none. If localName became a config
+// entry in the meantime, the entry gets the next free name (see SavedWallet).
+//
+// The entry holds an API key that is shown only once, so it is read back after
+// the lock is released, and written again if another program's save dropped it.
+// A wallet that already has an entry with this API key is not added again.
 func RegisterWallet(localName, username, displayName, apiKey, publicKey string) (SavedWallet, error) {
 	var saved SavedWallet
-	err := withConfigLock(func(dir Dir) error {
-		cfg, err := loadConfigFrom(dir)
-		if err != nil {
+	for attempt := 0; attempt < 3; attempt++ {
+		err := withConfigLock(func(dir Dir) error {
+			cfg, err := loadConfigFrom(dir)
+			if err != nil {
+				return err
+			}
+			for name, entry := range cfg.Wallets {
+				if entry.APIKey != apiKey || entry.PublicKey != publicKey {
+					continue
+				}
+				if saved.LocalName != name { // not the entry an earlier attempt wrote
+					saved = SavedWallet{LocalName: name, SeedPath: walletSeedPath(dir, name, entry)}
+				}
+				saved.Default, saved.TotalWallets = cfg.DefaultWallet, len(cfg.Wallets)
+				return nil
+			}
+			saved, err = registerWalletLocked(dir, cfg, localName, username, displayName, apiKey, publicKey)
 			return err
+		})
+		if err != nil {
+			return saved, err
 		}
-		saved, err = registerWalletLocked(dir, cfg, localName, username, displayName, apiKey, publicKey)
-		return err
-	})
-	return saved, err
+		if cfg, err := readBackConfig(); err == nil && cfg.Wallets[saved.LocalName].APIKey == apiKey {
+			return saved, nil
+		}
+	}
+	return SavedWallet{}, errors.New("the new wallet did not stay in config.json: another program keeps replacing the file")
+}
+
+// readBackConfig is LoadConfig, retried for a moment: on Windows, reading
+// config.json can fail while another process replaces it.
+func readBackConfig() (*Config, error) {
+	cfg, err := LoadConfig()
+	for attempt := 0; err != nil && attempt < 5; attempt++ {
+		time.Sleep(20 * time.Millisecond)
+		cfg, err = LoadConfig()
+	}
+	return cfg, err
 }
 
 // DiscardNewSeed removes a seed file written by SaveNewSeed. Only call it
@@ -231,7 +309,7 @@ func SavePendingWallet(p PendingWallet) (string, error) {
 		return "", err
 	}
 
-	if err := os.MkdirAll(string(dir), 0700); err != nil {
+	if err := makePrivateDir(string(dir)); err != nil {
 		return "", err
 	}
 	f, err := os.CreateTemp(string(dir), "pending-"+sanitizeFilename(p.ConfigEntry.Username)+"-*.json") // created 0600
